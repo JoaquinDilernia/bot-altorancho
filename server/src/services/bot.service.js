@@ -182,7 +182,7 @@ const ORDER_TOPIC_FOLLOWUP = {
     local: 'Perfecto, pasame el número de comprobante para gestionar el cambio.',
   },
 };
-const CHANGE_FORM_MESSAGE = 'Para gestionar tu cambio o devolución completá este formulario, ahí te pide todos los datos: https://forms.gle/Xva83vJgbx9GAooG8\n\nUna vez enviado, el equipo lo revisa y se comunica con vos. Tenés 30 días hábiles desde que recibiste el pedido. Podés ver la política completa acá: https://altorancho.com/politica-de-cambio-y-devolucion/';
+const CHANGE_FORM_MESSAGE = 'Para gestionar tu cambio o devolución completá este formulario, ahí te pide todos los datos: https://forms.gle/Xva83vJgbx9GAooG8\n\nUna vez enviado, el equipo lo revisa y se comunica con vos. Tenés 30 días hábiles desde que recibiste el pedido. Importante: en las compras realizadas en nuestros locales solo se hacen cambios, no devolución de dinero. Podés ver la política completa acá: https://altorancho.com/politica-de-cambio-y-devolucion/';
 const STOCK_MENU_PROMPT ='¿Qué producto estás buscando?';
 const TALK_TO_AGENT_PROMPT = '¿Con qué equipo querés hablar?';
 const HORARIOS_FALLBACK = 'No tengo cargados los horarios en este momento. Te recomiendo chequear en https://altorancho.com/ o te derivo con el equipo si preferís.';
