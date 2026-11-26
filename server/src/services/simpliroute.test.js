@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { resolveShipmentContact, buildTrackingUrl, formatDeliveryDate } from './simpliroute.service.js';
+import { resolveShipmentContact, buildTrackingUrl, formatDeliveryDate, buildDedupKey } from './simpliroute.service.js';
 
 // --- buildTrackingUrl ---
 
@@ -97,4 +97,32 @@ test('formatDeliveryDate: inválida o vacía → null', () => {
   assert.equal(formatDeliveryDate(''), null);
   assert.equal(formatDeliveryDate('mañana'), null);
   assert.equal(formatDeliveryDate('2026-02-31'), null);
+});
+
+// --- buildDedupKey ---
+
+test('buildDedupKey: misma plantilla, pedido y fecha → misma clave (ruta re-guardada)', () => {
+  assert.equal(
+    buildDedupKey('pedido_programado_v2', '63693', '2026-11-26'),
+    buildDedupKey('pedido_programado_v2', '63693', '2026-11-26T00:00:00')
+  );
+});
+
+test('buildDedupKey: reprogramado a otra fecha → clave distinta (se avisa)', () => {
+  assert.notEqual(
+    buildDedupKey('pedido_programado_v2', '63693', '2026-11-26'),
+    buildDedupKey('pedido_programado_v2', '63693', '2026-11-27')
+  );
+});
+
+test('buildDedupKey: sin planned_date usa el día de hoy en Argentina', () => {
+  // 02:00 UTC del 27 = 23:00 del 26 en Argentina
+  assert.equal(
+    buildDedupKey('pedido_en_camino_v2', '61621', undefined, new Date('2026-11-27T02:00:00Z')),
+    'pedido_en_camino_v2_61621_2026-11-26'
+  );
+});
+
+test('buildDedupKey: sanea caracteres inválidos para un id de Firestore', () => {
+  assert.equal(buildDedupKey('pedido_entregado_v2', 'a/b', '2026-11-26'), 'pedido_entregado_v2_a_b_2026-11-26');
 });

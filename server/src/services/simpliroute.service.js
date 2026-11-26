@@ -7,6 +7,11 @@ import { getOrCreateConversation, appendMessage, updateMessageStatus, markNotifi
 import { normalizePhone } from './notifications.service.js';
 
 const HISTORY_COLLECTION = 'bot-altorancho_simpliroute_notifications';
+// Un doc por aviso ya mandado (evento + pedido + fecha de entrega), para no
+// repetirlo cuando Logística vuelve a guardar/editar las rutas en SimpliRoute:
+// cada guardado re-dispara route_created con todas las visitas (el 25/11 los
+// mismos clientes recibieron 3 veces "programado jueves 26/11").
+const DEDUP_COLLECTION = 'bot-altorancho_simpliroute_dedup';
 
 // URL del seguimiento en vivo de SimpliRoute. El código es el "ID de
 // referencia" de la visita, que Alto Rancho llena con el número de pedido
@@ -119,6 +124,39 @@ export function formatDeliveryDate(plannedDate) {
   return `${WEEKDAYS[d.getUTCDay()]} ${m[3]}/${m[2]}`;
 }
 
+// Fecha de hoy en Argentina como 'YYYY-MM-DD' (fallback de la clave de
+// dedupe cuando la ruta no trae planned_date).
+function todayAR(now = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' }).format(now);
+}
+
+// Clave de "este aviso ya se mandó". Incluye la fecha de entrega: si
+// Logística reprograma el pedido para OTRO día, el cliente sí recibe el aviso
+// con la fecha nueva; si sólo re-guarda la ruta con la misma fecha, no.
+export function buildDedupKey(templateName, orderNumber, plannedDate, now = new Date()) {
+  const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(plannedDate ?? '').trim());
+  const day = m ? m[1] : todayAR(now);
+  const order = String(orderNumber).replace(/[^A-Za-z0-9_-]/g, '_');
+  return `${templateName}_${order}_${day}`;
+}
+
+// Reserva la clave de forma atómica (create falla si ya existe), así dos
+// webhooks que llegan juntos no mandan los dos. Devuelve false si ya estaba.
+async function claimNotification(dedupKey, data) {
+  try {
+    await getDb().collection(DEDUP_COLLECTION).doc(dedupKey).create({ createdAt: new Date(), ...data });
+    return true;
+  } catch (err) {
+    if (err.code === 6 || /already exists/i.test(err.message)) return false; // ALREADY_EXISTS
+    console.error('[simpliroute] Error reservando dedupe, se manda igual:', err.message);
+    return true; // ante una falla de Firestore preferimos avisar de más que no avisar
+  }
+}
+
+async function releaseNotification(dedupKey) {
+  await getDb().collection(DEDUP_COLLECTION).doc(dedupKey).delete().catch(() => {});
+}
+
 // Resuelve teléfono + nombre del cliente de un envío, en orden de preferencia:
 //  1. el propio payload de SimpliRoute (contact_phone) — es el que la app de
 //     reparto tiene cargado y usa para su tracking
@@ -181,7 +219,7 @@ async function logSimpliRouteNotification(entry) {
 // Envía la plantilla correspondiente al cliente de un pedido. Reutilizado
 // tanto por el checkout (un pedido) como por el inicio de ruta (N pedidos).
 // `payload` es la visita (trae contact_phone, reference, etc.).
-async function notifyOrder(orderNumber, templateName, event, payload = {}, botConfig = {}, { includeTrackingButton = true, deliveryDate = undefined } = {}) {
+async function notifyOrder(orderNumber, templateName, event, payload = {}, botConfig = {}, { includeTrackingButton = true, deliveryDate = undefined, plannedDate = undefined } = {}) {
   const trackingUrl = buildTrackingUrl(payload, orderNumber);
   const base = { event, templateName, orderNumber, trackingUrl: trackingUrl ?? null };
 
@@ -203,6 +241,13 @@ async function notifyOrder(orderNumber, templateName, event, payload = {}, botCo
   const { phone, name: customerName, source } = contact;
   base.source = source;
 
+  const dedupKey = buildDedupKey(templateName, orderNumber, plannedDate);
+  if (!(await claimNotification(dedupKey, { event, orderNumber: String(orderNumber), phone }))) {
+    console.log(`[simpliroute] Pedido #${orderNumber}: "${templateName}" ya enviado (${dedupKey}) — no se repite`);
+    await logSimpliRouteNotification({ ...base, status: 'skipped', customerName, phone, reason: 'Ya avisado (ruta re-guardada, misma fecha)' });
+    return;
+  }
+
   const bodyParams = deliveryDate ? [String(orderNumber), deliveryDate] : [String(orderNumber)];
   // El botón de seguimiento sólo se manda si está prendido en Config Y las
   // plantillas de Meta ya tienen el botón URL "Ver seguimiento" aprobado.
@@ -215,6 +260,7 @@ async function notifyOrder(orderNumber, templateName, event, payload = {}, botCo
   // rastro en la conversación del cliente antes de mandar por Meta, para
   // poder ver en el chat qué plantilla se le mandó si después se queja.
   const msgId = crypto.randomUUID();
+  let delivered = false;
   try {
     await getOrCreateConversation(phone, 'whatsapp', customerName);
     await appendMessage(phone, {
@@ -233,6 +279,7 @@ async function notifyOrder(orderNumber, templateName, event, payload = {}, botCo
     }
     await updateMessageStatus(phone, msgId, sendError ? 'error' : 'sent', waMsgId).catch(() => {});
     if (sendError) throw sendError;
+    delivered = true;
 
     await markNotified(phone);
     console.log(`[simpliroute] "${templateName}" enviado a ${phone} (${source}) por pedido #${orderNumber} — tracking: ${trackingUrl ?? '-'}`);
@@ -240,6 +287,8 @@ async function notifyOrder(orderNumber, templateName, event, payload = {}, botCo
   } catch (err) {
     const reason = err.response?.data?.error?.message ?? err.message;
     console.error(`[simpliroute] Error notificando pedido #${orderNumber}:`, reason);
+    // Si no llegó a salir, liberamos la clave para que un reintento lo mande.
+    if (!delivered) await releaseNotification(dedupKey);
     await logSimpliRouteNotification({ ...base, status: 'error', customerName, phone, reason });
   }
 }
@@ -283,9 +332,10 @@ async function notifyRouteVisits(payload, templateName, event, logLabel, notifyO
   const botConfig = await getBotConfig();
   // La fecha viene a nivel ruta (planned_date), no en cada visita.
   const { withDeliveryDate, ...rest } = notifyOpts;
+  const plannedDate = payload?.planned_date;
   const opts = withDeliveryDate
-    ? { ...rest, deliveryDate: formatDeliveryDate(payload?.planned_date) }
-    : rest;
+    ? { ...rest, plannedDate, deliveryDate: formatDeliveryDate(plannedDate) }
+    : { ...rest, plannedDate };
   for (const visit of visits) {
     const orderNumber = extractOrderNumber(visit);
     if (!orderNumber) {
