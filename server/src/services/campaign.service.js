@@ -2,11 +2,11 @@ import crypto from 'crypto';
 import admin from 'firebase-admin';
 import { getDb } from './firebase.service.js';
 import { listCustomers, enrichCustomerFromTiendaNube, invalidateCustomersCache } from './customer.service.js';
-import { getOrCreateConversation, appendMessage, updateMessageStatus } from './conversation.service.js';
+import { getOrCreateConversation, appendMessage, updateMessageStatus, getRecentClientContactIds } from './conversation.service.js';
 import { sendWhatsAppTemplate, uploadMetaMedia, uploadTemplateSampleImage, ensureWhatsAppImageSize, normalizeHeaderImage } from './meta.service.js';
 import { createTemplate, syncTemplateStatus } from './template.service.js';
 import { TEMPLATE_VARS, sampleValues } from './templateVars.js';
-import { validateComposer, buildRecipientMessage, assertSendable, parseTestPhones, mergeContactsByPhone } from './campaignMessage.js';
+import { validateComposer, buildRecipientMessage, assertSendable, parseTestPhones, mergeContactsByPhone, excludeRecentChats } from './campaignMessage.js';
 import { toWaContactId } from './phone.js';
 import { getPaidOrdersSince } from './tiendanube.service.js';
 import { addUtm, slugCampaign, attributeOrders, ATTRIBUTION_WINDOW_DAYS } from './attribution.js';
@@ -143,7 +143,12 @@ function segmentToFilters(segment = {}) {
     antes de mandar es exactamente la lista que va a recibir el mensaje. */
 export async function resolveSegment(segment = {}) {
   // Unido por teléfono canónico: si no, una persona con dos fichas recibe la difusión dos veces.
-  return mergeContactsByPhone(await listCustomers(segmentToFilters(segment)));
+  const contacts = mergeContactsByPhone(await listCustomers(segmentToFilters(segment)));
+  // "No molestar a quien está hablando": saca a quienes escribieron hace poco
+  // (puede que estén en medio de una consulta con el bot o un agente).
+  const hours = Number(segment.excludeRecentChatHours);
+  if (!hours || hours <= 0) return contacts;
+  return excludeRecentChats(contacts, await getRecentClientContactIds(hours));
 }
 
 const num = (v) => (v === '' || v === null || v === undefined || isNaN(Number(v)) ? null : Number(v));
@@ -175,6 +180,7 @@ function buildCampaignDoc({ name, templateName, language, category, paramsTempla
       orderCountMin: num(segment?.orderCountMin),
       lastOrderMaxDays: num(segment?.lastOrderMaxDays),
       lastOrderMinDays: num(segment?.lastOrderMinDays),
+      excludeRecentChatHours: num(segment?.excludeRecentChatHours),
     },
     status,
     createdBy: createdBy ?? null,

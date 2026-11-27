@@ -134,3 +134,16 @@ export function mergeContactsByPhone(contacts) {
   }
   return merged;
 }
+
+/** Saca del segmento a quienes escribieron hace poco (recentIds = ids de
+    conversación con mensaje del cliente dentro de la ventana). Se compara por
+    teléfono canónico: la ficha y el chat pueden tener el número escrito distinto. */
+export function excludeRecentChats(contacts, recentIds) {
+  if (!recentIds || recentIds.size === 0) return contacts;
+  const canon = new Set([...recentIds].map(id => toWaContactId(id) ?? id));
+  return contacts.filter(c => {
+    if (recentIds.has(c.contactId)) return false;
+    if (c.channel === 'instagram') return true;
+    return !canon.has(toWaContactId(c.contactId) ?? c.contactId);
+  });
+}

@@ -463,3 +463,15 @@ export async function searchConversations(query) {
     .sort((a, b) => tsToMs(b.updatedAt) - tsToMs(a.updatedAt))
     .slice(0, 100);
 }
+
+/** Ids de las conversaciones donde el cliente escribió en las últimas `hours`
+    horas. Query de rango sobre un solo campo (no pide índice compuesto) y con
+    select() para no bajar el historial de mensajes de cada chat. */
+export async function getRecentClientContactIds(hours) {
+  const cutoff = new Date(Date.now() - hours * 3600 * 1000);
+  const snap = await getDb().collection(COLLECTION)
+    .where('lastClientMessageAt', '>=', cutoff)
+    .select('channel')
+    .get();
+  return new Set(snap.docs.map(d => d.id));
+}

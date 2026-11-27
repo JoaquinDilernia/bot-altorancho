@@ -161,3 +161,16 @@ test('mergeContactsByPhone: contactos no-telefónicos (Instagram) pasan tal cual
   const list = [{ contactId: 'ig_123', channel: 'instagram' }, { contactId: 'ig_123', channel: 'instagram' }];
   assert.equal(mergeContactsByPhone(list).length, 1);
 });
+
+test('excludeRecentChats saca a quienes hablaron, comparando por teléfono canónico', async () => {
+  const { excludeRecentChats } = await import('./campaignMessage.js');
+  const contacts = [
+    { contactId: '5491111111111', channel: 'whatsapp' },
+    { contactId: '5491122222222', channel: 'whatsapp' },
+    { contactId: '5491133333333', channel: 'whatsapp' },
+  ];
+  const recent = new Set(['541111111111', '5491133333333']); // el primero sin el 9
+  assert.deepEqual(excludeRecentChats(contacts, recent).map(c => c.contactId), ['5491122222222']);
+  assert.equal(excludeRecentChats(contacts, new Set()).length, 3);
+  assert.equal(excludeRecentChats(contacts, null).length, 3);
+});

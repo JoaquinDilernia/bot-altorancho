@@ -10,7 +10,7 @@ import { renderPreview } from '../utils/templateVars';
 
 const STATUS_LABEL = { pending_template: 'Esperando aprobación', template_rejected: 'Plantilla rechazada', draft: 'Borrador', sending: 'Enviando…', sent: 'Enviada' };
 const STATUS_CLASS = { pending_template: 'statusSending', template_rejected: 'statusRejected', draft: 'statusDraft', sending: 'statusSending', sent: 'statusSent' };
-const EMPTY_SEGMENT = { q: '', channel: '', tags: [], hasOrders: false, spentMin: '', spentMonths: '12', product: '', productMonths: '12', orderCountMin: '', lastOrderMaxDays: '', lastOrderMinDays: '' };
+const EMPTY_SEGMENT = { q: '', channel: '', tags: [], hasOrders: false, spentMin: '', spentMonths: '12', product: '', productMonths: '12', orderCountMin: '', lastOrderMaxDays: '', lastOrderMinDays: '', excludeRecentChatHours: '' };
 const DEFAULT_FORM = { name: '', mode: 'existing', templateId: '', targetUrl: '', segment: { ...EMPTY_SEGMENT } };
 const DELETABLE = new Set(['draft', 'pending_template', 'template_rejected']);
 
@@ -419,6 +419,24 @@ export default function Campaigns() {
               <label className={styles.ordersFilterLabel}>
                 <input type="checkbox" checked={!!form.segment.hasOrders} onChange={e => setSegment({ hasOrders: e.target.checked })} />
                 Ya compró (Tienda Nube)
+              </label>
+              <label className={styles.ordersFilterLabel}>
+                <input
+                  type="checkbox"
+                  checked={!!form.segment.excludeRecentChatHours}
+                  onChange={e => setSegment({ excludeRecentChatHours: e.target.checked ? '48' : '' })}
+                />
+                No mandar a quienes escribieron en las últimas
+                <input
+                  className={styles.advInput}
+                  type="number"
+                  min="1"
+                  value={form.segment.excludeRecentChatHours}
+                  onChange={e => setSegment({ excludeRecentChatHours: e.target.value })}
+                  placeholder="48"
+                  style={{ width: 56, margin: '0 4px' }}
+                />
+                hs
               </label>
 
               <div className={styles.advPanel}>
