@@ -398,3 +398,28 @@
   .tableRow { grid-template-columns: 1fr auto; gap: var(--space-2); }
   .userEmail { display: none; }
 }
+
+/* ---- Fix 30/11: la lista se cortaba y no hacía scroll ----
+   La tabla (overflow: hidden) dentro de .body (flex column) se achicaba
+   hasta mostrar 3-4 usuarios. Además ancho completo y tarjetas en celular. */
+.body { width: 100%; max-width: 1180px; box-sizing: border-box; padding-bottom: 48px; }
+.body > * { flex-shrink: 0; }
+.tableHead, .tableRow { grid-template-columns: minmax(180px, 1.2fr) minmax(200px, 1.3fr) minmax(220px, 2fr) auto; }
+
+@media (max-width: 760px) {
+  .header { padding: var(--space-4); flex-wrap: wrap; }
+  .body { padding: var(--space-4) var(--space-3) var(--space-8); }
+  .tableHead { display: none; }
+  .tableRow {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "user actions" "email email" "role role";
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+  }
+  .tableRow > :nth-child(1) { grid-area: user; min-width: 0; }
+  .tableRow > :nth-child(2) { grid-area: email; overflow: hidden; text-overflow: ellipsis; }
+  .tableRow > :nth-child(3) { grid-area: role; }
+  .tableRow > :nth-child(4) { grid-area: actions; }
+  .userEmail { display: block; font-size: var(--font-size-xs); }
+  .fieldRow, .roleCards { grid-template-columns: 1fr; }
+}
