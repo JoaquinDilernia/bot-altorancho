@@ -1,0 +1,137 @@
+# Pedidos de desarrollo por WhatsApp (bot de TechDI → issue "Pedido #N" con label
+# claude-dev → Claude Code trabaja en la rama claude/pedido-N → PR → aviso al bot).
+# Nunca toca la rama principal: el merge lo hace Joaquín con "aprobá #N".
+# Copia maestra en BOT-TECHDI/docs/claude-dev/claude-dev.yml.
+name: Claude Dev (pedidos por WhatsApp)
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+  id-token: write
+  actions: read
+
+concurrency:
+  group: claude-dev-${{ github.event.issue.number }}
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    if: >-
+      github.actor == 'JoaquinDilernia' &&
+      startsWith(github.event.issue.title, 'Pedido #') &&
+      contains(github.event.issue.labels.*.name, 'claude-dev') &&
+      ((github.event_name == 'issues' && github.event.label.name == 'claude-dev') ||
+       (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+        startsWith(github.event.comment.body, 'Corrección pedida por WhatsApp')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      AVISO_URL: https://bot-techdi-production.up.railway.app/api/dev/aviso
+    steps:
+      - name: Datos del pedido
+        id: p
+        env:
+          TITLE: ${{ github.event.issue.title }}
+        run: |
+          N=$(printf '%s' "$TITLE" | sed -E 's/^Pedido #([0-9]+).*/\1/')
+          echo "n=$N" >> "$GITHUB_OUTPUT"
+          echo "branch=claude/pedido-$N" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Rama del pedido
+        env:
+          BRANCH: ${{ steps.p.outputs.branch }}
+        run: |
+          git config user.name "Claude Code (TechDI)"
+          git config user.email "claude-dev@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git checkout -B "$BRANCH" "origin/$BRANCH"
+          else
+            git checkout -b "$BRANCH"
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Claude Code
+        id: claude
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          claude_args: >-
+            --max-turns 80
+            --allowedTools "Bash(npm test:*),Bash(npm run:*),Bash(npm ci:*),Bash(npm install:*),Bash(npx vitest:*),Bash(node --test:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*)"
+          prompt: |
+            Sos el desarrollador de TechDI. Implementá este pedido en el repo ${{ github.repository }} (ya estás parado en la rama ${{ steps.p.outputs.branch }}).
+
+            PEDIDO ORIGINAL:
+            ${{ github.event.issue.body }}
+
+            ${{ github.event_name == 'issue_comment' && 'CORRECCIÓN NUEVA SOBRE LO QUE YA HICISTE EN ESTA RAMA (tiene prioridad):' || '' }}
+            ${{ github.event.comment.body }}
+
+            Cómo trabajar:
+            - Leé CLAUDE.md, README y el código relacionado antes de cambiar nada. Seguí el estilo del repo.
+            - Hacé el cambio mínimo y prolijo que resuelve el pedido. Si el repo tiene tests, agregá o ajustá los que correspondan y correlos (instalá dependencias con npm ci en la carpeta que haga falta).
+            - Si tocás un frontend con build (vite), corré el build para verificar que compila.
+            - NO hagas commit, push ni PR: de eso se encarga el workflow. NO toques .github/, .env ni archivos con claves.
+            - Nunca agregues secretos ni datos reales de clientes.
+            - Al terminar escribí un resumen para WhatsApp en ${{ runner.temp }}/resumen.md: qué cambiaste (en castellano rioplatense, simple), cómo te fue con tests/build, y si queda algo para hacer a mano (por ejemplo subir un dist o cargar algo en Railway/Meta). Máximo 12 líneas, sin títulos con #.
+
+      - name: Commit, push y PR
+        id: pr
+        if: always() && steps.p.outputs.n != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRANCH: ${{ steps.p.outputs.branch }}
+          N: ${{ steps.p.outputs.n }}
+          TITLE: ${{ github.event.issue.title }}
+          ISSUE: ${{ github.event.issue.number }}
+          BASE: ${{ github.event.repository.default_branch }}
+          RESUMEN: ${{ runner.temp }}/resumen.md
+        run: |
+          git checkout -- .github 2>/dev/null || true
+          git add -A
+          git reset -q -- .github .env '*.env' 2>/dev/null || true
+          if git diff --cached --quiet; then
+            if [ "${{ steps.claude.outcome }}" = "success" ]; then echo "estado=sin_cambios" >> "$GITHUB_OUTPUT"; else echo "estado=error" >> "$GITHUB_OUTPUT"; fi
+            exit 0
+          fi
+          git commit -q -m "$TITLE" -m "Hecho por Claude Code a pedido por WhatsApp (issue #$ISSUE)."
+          git push -q -u origin "$BRANCH"
+          URL=$(gh pr list --head "$BRANCH" --state open --json url -q '.[0].url')
+          if [ -z "$URL" ]; then
+            { cat "$RESUMEN" 2>/dev/null || echo "Sin resumen."; echo; echo "Closes #$ISSUE"; } > "$RUNNER_TEMP/pr-body.md"
+            URL=$(gh pr create --base "$BASE" --head "$BRANCH" --title "$TITLE" --body-file "$RUNNER_TEMP/pr-body.md")
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "estado=listo" >> "$GITHUB_OUTPUT"
+
+      - name: Avisar al bot de TechDI
+        if: always() && steps.p.outputs.n != ''
+        env:
+          SECRET: ${{ secrets.DEV_WEBHOOK_SECRET }}
+          N: ${{ steps.p.outputs.n }}
+          ESTADO: ${{ steps.pr.outputs.estado || 'error' }}
+          URL: ${{ steps.pr.outputs.url }}
+          RESUMEN: ${{ runner.temp }}/resumen.md
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          TXT=$(cat "$RESUMEN" 2>/dev/null || true)
+          [ "$ESTADO" != "listo" ] && TXT="${TXT:-Revisá el log}: $RUN"
+          jq -n --argjson n "$N" --arg estado "$ESTADO" --arg prUrl "$URL" --arg resumen "$TXT" \
+            '{n:$n, estado:$estado, prUrl:$prUrl, resumen:$resumen}' > "$RUNNER_TEMP/aviso.json"
+          curl -sS -f -X POST "$AVISO_URL" -H "Content-Type: application/json" -H "x-dev-secret: $SECRET" --data @"$RUNNER_TEMP/aviso.json"
