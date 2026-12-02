@@ -3,6 +3,7 @@ import admin from 'firebase-admin';
 import { findOrder } from './tiendanube.service.js';
 import { findOdooOrder, getPartnerContact } from './odoo.service.js';
 import { createLiveQuery } from './liveQuery.js';
+import { createSearchIndex } from './searchIndex.js';
 
 const COLLECTION = 'bot-altorancho_conversations';
 
@@ -399,13 +400,44 @@ function phoneDigitsMatch(a, b) {
   return da.slice(-8) === db_.slice(-8);
 }
 
-function matchesText(data, qLower) {
-  const name = (data.contactName || '').toLowerCase();
-  const contactId = (data.contactId || '').toLowerCase();
-  if (name.includes(qLower) || contactId.includes(qLower)) return true;
-  const messages = data.messages ?? [];
-  return messages.some(m => (m.content || '').toLowerCase().includes(qLower));
+// Lo mínimo para buscar y devolver una conversación, sin el historial completo.
+// Los mensajes se unen con un separador (\u0000) que nadie tipea, así un
+// término no matchea pegando el final de un mensaje con el principio del otro.
+const SEP = '\u0000';
+function projectForSearch(id, data) {
+  return {
+    conversation: mapConversationDoc({ id }, data),
+    channel: data.channel,
+    contactId: data.contactId,
+    nameL: (data.contactName || '').toLowerCase(),
+    contactIdL: (data.contactId || '').toLowerCase(),
+    textL: (data.messages ?? []).map(m => (m.content || '').toLowerCase()).join(SEP),
+  };
 }
+
+function matchesText(entry, qLower) {
+  return entry.nameL.includes(qLower) || entry.contactIdL.includes(qLower) || entry.textL.includes(qLower);
+}
+
+const toChanges = (snap) => snap.docChanges().map(c => ({ type: c.type, id: c.doc.id, data: c.doc.data() }));
+
+// Ver searchIndex.js. Escucha por updatedAt (todo lo que se mueve), createdAt
+// (las conversaciones que crea una campaña nacen sin updatedAt) y
+// lastBroadcastAt (los mensajes de campaña no tocan updatedAt).
+const searchIndex = createSearchIndex({
+  label: 'conversations',
+  loadAll: async () => (await getDb().collection(COLLECTION).get()).docs.map(d => ({ id: d.id, data: d.data() })),
+  listenSince: (since, onNext, onError) => {
+    const col = getDb().collection(COLLECTION);
+    const unsubs = [
+      col.where('updatedAt', '>=', since).onSnapshot(s => onNext(toChanges(s)), onError),
+      col.where('createdAt', '>=', since).onSnapshot(s => onNext(toChanges(s)), onError),
+      col.where('lastBroadcastAt', '>=', since).onSnapshot(s => onNext(toChanges(s)), onError),
+    ];
+    return () => unsubs.forEach(u => u());
+  },
+  project: projectForSearch,
+});
 
 // Misma lógica de reconocimiento de formato de pedido que usa
 // searchOrderByRef en bot.service.js (número puro, S-prefijo, TN-prefijo).
@@ -435,11 +467,9 @@ export async function searchConversations(query) {
   if (q.length < 2) return [];
   const qLower = q.toLowerCase();
 
-  const db = getDb();
-  const snapshot = await db.collection(COLLECTION).get();
-  const entries = snapshot.docs.map(doc => ({ doc, data: doc.data() }));
+  const entries = await searchIndex.getEntries();
 
-  const textMatchEntries = entries.filter(({ data }) => matchesText(data, qLower));
+  const textMatchEntries = entries.filter(e => matchesText(e, qLower));
 
   const cleanedRef = q.replace(/^#/, '');
   const looksLikeOrderRef = /^\d+$/.test(cleanedRef) || /^S\d+$/i.test(cleanedRef) || /^TN\d+$/i.test(cleanedRef);
@@ -448,15 +478,15 @@ export async function searchConversations(query) {
   if (looksLikeOrderRef) {
     const phone = await resolveOrderContactPhone(cleanedRef);
     if (phone) {
-      orderMatchEntries = entries.filter(({ data }) =>
-        data.channel === 'whatsapp' && phoneDigitsMatch(data.contactId, phone)
+      orderMatchEntries = entries.filter(e =>
+        e.channel === 'whatsapp' && phoneDigitsMatch(e.contactId, phone)
       );
     }
   }
 
   const merged = new Map();
-  for (const { doc, data } of [...textMatchEntries, ...orderMatchEntries]) {
-    merged.set(doc.id, mapConversationDoc(doc, data));
+  for (const { conversation } of [...textMatchEntries, ...orderMatchEntries]) {
+    merged.set(conversation.id, conversation);
   }
 
   return [...merged.values()]
