@@ -93,3 +93,9 @@ test('entradas inválidas -> null', () => {
 test('acepta number además de string', () => {
   assert.equal(toWaContactId(1149790026), CANON);
 });
+
+test('54 + 0 troncal (con o sin 9) -> sin el 0', () => {
+  assert.equal(toWaContactId('+54 011 3792-6222'), '5491137926222');
+  assert.equal(toWaContactId('54 9 011 4146 9115'), '5491141469115');
+  assert.equal(toWaContactId('54901137926222'), '5491137926222');
+});

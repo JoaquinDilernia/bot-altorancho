@@ -37,9 +37,10 @@ export function toWaContactId(raw) {
   if (d.startsWith('54')) d = d.slice(2);       // sacar código de país
   else if (d.startsWith('0')) d = d.slice(1);   // sacar 0 troncal
 
-  // Los códigos de área argentinos nunca empiezan con 9, así que un 9
-  // adelante siempre es el prefijo de celular — lo agregamos nosotros después.
-  d = d.replace(/^9+/, '');
+  // Los códigos de área argentinos nunca empiezan con 9 ni con 0: un 9 adelante
+  // es el prefijo de celular (lo agregamos nosotros después) y un 0 es el troncal
+  // que quedó después del 54 ("+54 011 …", "54 9 011 …"), que daba 549011… inválido.
+  d = d.replace(/^[09]+/, '');
 
   // Sacar el "15" de celular de la notación de discado local:
   //  - <área>15<abonado>: área + abonado SIEMPRE suma 10 dígitos en Argentina,
