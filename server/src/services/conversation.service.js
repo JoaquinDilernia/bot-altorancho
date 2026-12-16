@@ -1,4 +1,5 @@
 import { getDb } from './firebase.service.js';
+import { isBandeja, bandejaFromReason } from './bandejas.js';
 import admin from 'firebase-admin';
 import { findOrder } from './tiendanube.service.js';
 import { findOdooOrder, getPartnerContact } from './odoo.service.js';
@@ -89,6 +90,7 @@ export async function appendMessage(contactId, message, { broadcast = false } = 
     // Auto-critical: 4+ consecutive messages without agent response
     if (nextConsecutive >= CRITICAL_THRESHOLD && !docData.critical) {
       extra.critical = true;
+      extra.criticalAt = new Date();
       console.log(`[conv] Conversación ${contactId} marcada como crítica (${nextConsecutive} msgs consecutivos)`);
     }
   } else {
@@ -203,6 +205,10 @@ export async function dispatchConversation(contactId, patch) {
       // cada derivación.
       update.escalationReason = patch.escalationReason ?? null;
       update.escalationDetail = patch.escalationDetail ?? null;
+      // Bandeja (bandejas.js): la que eligió el bot o, si no, la del motivo.
+      update.bandeja = isBandeja(patch.bandeja)
+        ? patch.bandeja
+        : bandejaFromReason(patch.escalationReason, current.lastOrderRef);
     }
     if (patch.humanMode === false) {
       update.waitingSince = null;
@@ -210,6 +216,14 @@ export async function dispatchConversation(contactId, patch) {
   }
   if (patch.assignedTo !== undefined) update.assignedTo = patch.assignedTo ?? null;
   if (patch.urgent !== undefined) update.urgent = !!patch.urgent;
+  // Mover de bandeja a mano (panel) sin cambiar nada más.
+  if (patch.humanMode === undefined && isBandeja(patch.bandeja)) update.bandeja = patch.bandeja;
+  // Crítico: lo marca el bot (enojo, reclamo grave) o un agente. Se suma a la
+  // regla de los 4 mensajes seguidos (appendMessage). No toca la bandeja.
+  if (patch.critical !== undefined) {
+    update.critical = !!patch.critical;
+    if (patch.critical && !current.critical) update.criticalAt = new Date();
+  }
 
   await docRef.update(update);
 }
@@ -310,6 +324,8 @@ function mapConversationDoc(doc, data) {
     assignedTo: data.assignedTo ?? null,
     urgent: isUrgent,
     critical: data.critical === true,
+    bandeja: isBandeja(data.bandeja) ? data.bandeja : bandejaFromReason(data.escalationReason, data.lastOrderRef),
+    escalationReason: data.escalationReason ?? null,
     unread: data.unread ?? 0,
     labels: data.labels ?? [],
     messageCount: data.messages?.length ?? 0,

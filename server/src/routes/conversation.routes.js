@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import crypto from 'crypto';
+import { isBandeja } from '../services/bandejas.js';
 import {
   listConversations,
   listArchivedConversations,
@@ -234,7 +235,17 @@ router.patch('/:contactId/dispatch', async (req, res) => {
       resolved:     { status: 'resolved',     humanMode: false },
       set_urgent:   { urgent: true },
       unset_urgent: { urgent: false },
+      set_critical:   { critical: true },
+      unset_critical: { critical: false },
     };
+
+    // set_bandeja: mover a Preventa / Postventa sin tocar el resto
+    if (action === 'set_bandeja') {
+      const { bandeja } = req.body;
+      if (!isBandeja(bandeja)) return res.status(400).json({ error: 'bandeja inválida' });
+      await dispatchConversation(req.params.contactId, { bandeja });
+      return res.json({ ok: true, bandeja });
+    }
 
     // take_over: assign to the requesting agent
     if (action === 'take_over') {

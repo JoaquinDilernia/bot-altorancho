@@ -1,4 +1,5 @@
 import { reasonPromptLines } from './escalationReasons.js';
+import { bandejaPromptBlock } from './bandejas.js';
 import https from 'https';
 import { getDb } from './firebase.service.js';
 
@@ -37,6 +38,8 @@ IMPORTANTE — MOTIVO DE LA DERIVACIÓN: Cada vez que derivás, agregá también
 ${reasonPromptLines()}
 Ejemplo: "[MOTIVO:pedido_envio|el pedido 1234 no llegó y pasaron 10 días]". El cliente no lo ve.
 
+${bandejaPromptBlock()}
+
 IMPORTANTE — CIERRE: Si la consulta está completamente resuelta, empezá tu respuesta con [CERRAR].
 Ejemplo: "[CERRAR] ¡Con mucho gusto! Si necesitás algo más, escribinos cuando quieras."`;
   }
@@ -61,6 +64,8 @@ Ejemplo para casos generales o dudosos:
 IMPORTANTE — MOTIVO DE LA DERIVACIÓN: Cada vez que derivás, agregá también en una línea separada [MOTIVO:categoria|detalle], donde detalle es una frase corta (máx. 12 palabras) y categoria es una de estas:
 ${reasonPromptLines()}
 Ejemplo: "[MOTIVO:pedido_envio|el pedido 1234 no llegó y pasaron 10 días]". El cliente no lo ve.
+
+${bandejaPromptBlock()}
 
 IMPORTANTE — CIERRE: Si la consulta está completamente resuelta y el cliente se despidió, empezá tu respuesta con [CERRAR].
 Ejemplo: "[CERRAR] ¡Con mucho gusto! Si necesitás algo más, escribinos cuando quieras."

@@ -400,6 +400,23 @@
 }
 .deriveSelect:disabled { opacity: 0.5; cursor: not-allowed; }
 .deriveSelect:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+/* Bandeja (Preventa / Postventa) del chat abierto */
+.bandejaSelect {
+  height: 32px;
+  max-width: 170px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--soft);
+  color: #54656f;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+.bandejaSelect:disabled { opacity: 0.5; cursor: not-allowed; }
+.bandejaSelect:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
 .deriveWrap { position: relative; display: inline-flex; flex-shrink: 0; }
 .deriveIcon { display: none; pointer-events: none; }
 .deriveWrap:focus-within .deriveIcon { outline: 2px solid var(--brand); outline-offset: 1px; }
@@ -2423,6 +2440,7 @@
      invisible encima, así entran todas las acciones en 360 px. */
   .deriveWrap { width: 30px; height: 30px; }
   .deriveIcon { display: grid; }
+  .bandejaSelect { max-width: 92px; padding: 0 6px; }
   .deriveSelect { position: absolute; inset: 0; width: 100%; max-width: none; height: 100%; padding: 0; opacity: 0; }
   .backBtn { width: 26px; }
   .statePill { font-size: 12px; }

@@ -1,4 +1,5 @@
 import { parseReasonMarker } from './escalationReasons.js';
+import { parseBandejaMarkers } from './bandejas.js';
 import { persistRemoteMedia } from './mediaStore.js';
 import { generateBotResponse } from './claude.service.js';
 import { getKnowledgeBasePrompt, getKnowledgeItemByTitle } from './knowledge.service.js';
@@ -696,10 +697,15 @@ async function processIncomingMessageInternal(msg) {
 
   // Respuesta a SimpliRoute: cualquier derivación va a Logística (aunque el
   // depto esté inactivo y el resto se fuerce a Atención) — pedido del negocio.
-  const { reason: escalationReason, detail: escalationDetail, cleanText: textAfterReason } = parseReasonMarker(botReply);
-  const { shouldEscalate, assignTo, cleanText: textAfterEscalation } = simpliCtx
+  // Bandeja y crítico primero: el parser de derivación borra la línea entera del marcador.
+  const { bandeja: botBandeja, critical: botCritical, cleanText: textAfterBandeja } = parseBandejaMarkers(botReply);
+  const { reason: escalationReason, detail: escalationDetail, cleanText: textAfterReason } = parseReasonMarker(textAfterBandeja);
+  const { shouldEscalate: markerEscalate, assignTo: markerAssignTo, cleanText: textAfterEscalation } = simpliCtx
     ? { ...parseAnyEscalation(textAfterReason), assignTo: SIMPLI_ESCALATE_TO }
     : parseEscalationMarker(textAfterReason, departments);
+  // Un cliente crítico nunca se queda solo con el bot, aunque haya olvidado derivar.
+  const shouldEscalate = markerEscalate || botCritical;
+  const assignTo = markerAssignTo ?? 'atencion';
   const { shouldClose, cleanText: textAfterClose } = parseCloseMarker(textAfterEscalation);
   const { labels: botLabels, newLabels: botNewLabels, cleanText: textAfterLabels } = parseLabelMarkers(textAfterClose);
   const { tags: botTags, newTags: botNewTags, cleanText: textAfterTags } = parseCustomerTagMarkers(textAfterLabels);
@@ -758,6 +764,8 @@ async function processIncomingMessageInternal(msg) {
       assignedTo: assignTo ?? null,
       escalationReason: escalationReason ?? 'otro',
       escalationDetail,
+      bandeja: botBandeja,
+      critical: botCritical || undefined,
     });
     console.log(`[bot] Escalando ${from} → agente: ${assignTo ?? 'sin asignar'}`);
 
@@ -832,7 +840,9 @@ export async function reprocessStuckConversation(from, { delayNote = null } = {}
     runTool: (name, input) => runBotTool(name, input, { contactId: from }),
   });
 
-  const { reason: escalationReason, detail: escalationDetail, cleanText: textAfterReason } = parseReasonMarker(botReply);
+  // Bandeja y crítico primero: el parser de derivación borra la línea entera del marcador.
+  const { bandeja: botBandeja, critical: botCritical, cleanText: textAfterBandeja } = parseBandejaMarkers(botReply);
+  const { reason: escalationReason, detail: escalationDetail, cleanText: textAfterReason } = parseReasonMarker(textAfterBandeja);
   const { shouldEscalate, assignTo, cleanText: textAfterEscalation } = parseEscalationMarker(textAfterReason, departments);
   const { shouldClose, cleanText: textAfterClose } = parseCloseMarker(textAfterEscalation);
   const { labels: botLabels, newLabels: botNewLabels, cleanText: textAfterLabels } = parseLabelMarkers(textAfterClose);
@@ -861,7 +871,7 @@ export async function reprocessStuckConversation(from, { delayNote = null } = {}
   }
 
   if (shouldEscalate) {
-    await dispatchConversation(from, { status: 'escalated', humanMode: true, assignedTo: assignTo ?? null, escalationReason: escalationReason ?? 'otro', escalationDetail });
+    await dispatchConversation(from, { status: 'escalated', humanMode: true, assignedTo: assignTo ?? null, escalationReason: escalationReason ?? 'otro', escalationDetail, bandeja: botBandeja, critical: botCritical || undefined });
     const deptName = departments.find(d => d.id === assignTo)?.name ?? 'Atención al cliente';
     const escalationMsg = buildEscalationMessage(deptName, botConfig);
     if (escalationMsg) {

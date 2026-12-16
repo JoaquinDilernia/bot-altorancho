@@ -204,6 +204,28 @@ export default function Config() {
           </div>
         </section>
 
+        {/* Bandeja Crítico */}
+        <section className={styles.section}>
+          <div className={styles.sectionHead}>
+            <h2 className={styles.sectionTitle}>Bandeja Crítico</h2>
+          </div>
+          <div className={styles.field}>
+            <label className={styles.label}>Horas de espera para pasar a Crítico</label>
+            <input
+              className={styles.input}
+              type="number"
+              min="0.5"
+              step="0.5"
+              value={config.criticalWaitHours ?? 2}
+              onChange={(e) => setConfig({ ...config, criticalWaitHours: e.target.value === '' ? null : Number(e.target.value) })}
+            />
+            <p className={styles.hint}>
+              Un chat derivado pasa a Crítico cuando espera respuesta del equipo más de estas horas, contando solo el horario de atención.
+              También pasa si el cliente manda 4 mensajes seguidos sin respuesta, o si el bot detecta un cliente muy enojado o un reclamo grave.
+            </p>
+          </div>
+        </section>
+
         {/* SimpliRoute */}
         <section className={styles.section}>
           <div className={styles.sectionHead}>

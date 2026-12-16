@@ -6,6 +6,7 @@ import { useNotifications } from '../hooks/useNotifications.js';
 import { useBrand } from '../contexts/BrandContext';
 import BotFace from '../components/ui/BotFace';
 import { avatarColor, pillFor, initials, listTime, buildTimeline, mergeWaiting } from '../lib/conversationView';
+import { BANDEJA_LABELS, inboxOf, isPostventa, isCritical, byOldestWaiting } from '../lib/bandejas';
 import styles from './Conversations.module.css';
 
 
@@ -25,14 +26,12 @@ const CHANNEL_CONFIG = {
 };
 
 const FILTERS = [
-  { value: 'waiting',       label: 'Esperando' },
-  { value: 'bot',           label: 'Bot' },
-  { value: 'mine',          label: 'Mis casos' },
-  { value: 'critical',      label: '🔴 Crítico' },
-  { value: 'urgent',        label: 'Urgentes' },
-  { value: 'notifications', label: 'Notificaciones' },
-  { value: 'teams',         label: 'Equipos',  minRole: 'atencion_cliente' },
-  { value: 'archived',      label: 'Archivados' },
+  // Bandejas pedidas por Atención al cliente (16/12/2026): ver lib/bandejas.js
+  { value: 'bot',       label: 'Bot' },
+  { value: 'critical',  label: '🔴 Crítico' },
+  { value: 'preventa',  label: 'Preventa' },
+  { value: 'postventa', label: 'Postventa' },
+  { value: 'archived',  label: 'Archivados' },
 ];
 
 const SLA_WARN_MS  = 15 * 60 * 1000;  // 15 min → amarillo
@@ -664,7 +663,7 @@ function ForwardModal({ items, conversations, onClose, onDone }) {
 
 const PILL_TONE_CLS = { bot: 'pillBot', wait: 'pillWait', agent: 'pillAgent', ok: 'pillOk', muted: 'pillMuted' };
 
-function ConvItem({ conv, active, onClick, pill, nameMap = {} }) {
+function ConvItem({ conv, active, onClick, pill, nameMap = {}, critical = false }) {
   const isUrgent = conv.urgent;
   const pendingMsgs = conv.consecutiveClientMessages ?? 0;
   const isInsistent = pendingMsgs >= 3;
@@ -702,7 +701,7 @@ function ConvItem({ conv, active, onClick, pill, nameMap = {} }) {
         <div className={styles.itemMid}>
           <p className={styles.itemPreview}>{conv.lastMessage || ' '}</p>
           <div className={styles.itemIndicators}>
-            {conv.critical && <span className={styles.criticalBadge} title="Crítico — 4+ mensajes sin respuesta">🔴</span>}
+            {critical && <span className={styles.criticalBadge} title="Crítico">🔴</span>}
             {isUrgent && <span className={styles.urgentFlagBadge} title="Urgente">⚡</span>}
             {isInsistent && <span className={styles.insistentBadge} title="Cliente insistente — escribió varias veces sin respuesta">⚠</span>}
             {pendingMsgs > 0 && (
@@ -751,6 +750,16 @@ export default function Conversations() {
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
   const [filter, setFilter] = useState('bot');
+  // Postventa: '' = todas, o una de las dos subbandejas
+  const [postventaSub, setPostventaSub] = useState('');
+  // Horario de atención + umbral de espera para Crítico (Config)
+  const [critCfg, setCritCfg] = useState({});
+  useEffect(() => {
+    authFetch(BASE_URL + '/api/config')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (d?.config) setCritCfg(d.config); })
+      .catch(() => {});
+  }, []);
   const [labelFilter, setLabelFilter] = useState(null);
   const [search, setSearch] = useState('');
   const [searchResults, setSearchResults] = useState(null); // null = no está buscando; array = resultados del backend
@@ -785,7 +794,6 @@ export default function Conversations() {
   const [agentsList, setAgentsList] = useState([]); // sin admins: para derivar
   const [allAgents, setAllAgents] = useState(null); // todos: para la regla de "esperando" (como el server)
   const [nameMap, setNameMap] = useState({});
-  const [teamsDeptFilter, setTeamsDeptFilter] = useState('');
   const [apiWindowError, setApiWindowError] = useState(false);
   const [templateSendOpen, setTemplateSendOpen] = useState(false);
   const [selectedTemplate, setSelectedTemplate] = useState(null);
@@ -1101,7 +1109,7 @@ export default function Conversations() {
       setShowNewConvModal(false);
       await loadConversations();
       setSelected(conv);
-      setFilter('mine');
+      setFilter(isPostventa(inboxOf(conv)) ? 'postventa' : inboxOf(conv));
     } catch (err) {
       setNewConvError(err.message);
     } finally {
@@ -1225,6 +1233,8 @@ export default function Conversations() {
         if (data.humanMode !== undefined)  patch.humanMode = data.humanMode;
         if (data.assignedTo !== undefined) patch.assignedTo = data.assignedTo;
         if (data.urgent !== undefined)     patch.urgent = data.urgent;
+        if (data.critical !== undefined)   patch.critical = data.critical;
+        if (data.bandeja !== undefined)    patch.bandeja = data.bandeja;
         setSelected(prev => ({ ...prev, ...patch }));
         setConversations(prev => prev.map(c => c.id === selected.id ? { ...c, ...patch } : c));
       }
@@ -1563,6 +1573,7 @@ export default function Conversations() {
   const currentStatus = selected?.status || 'bot';
   const isArchived = currentStatus === 'bot_archived' || currentStatus === 'resolved';
   const isUrgentFlag = selected?.urgent === true;
+  const selectedInbox = selected ? inboxOf(selected) : null;
   const availableToAdd = allLabels.filter(l => !(selected?.labels ?? []).includes(l.name));
 
   const slashMatch = reply.match(/^\/(\w*)$/);
@@ -1612,55 +1623,43 @@ export default function Conversations() {
     : filter === 'archived'
       ? (archivedConversations ?? []).filter(c => !labelFilter || (c.labels ?? []).includes(labelFilter))
       : conversations.filter(c => {
-        const status = c.status || 'bot';
-        const isConvArchived = status === 'bot_archived' || status === 'resolved';
-        const convUrgent = c.urgent === true;
-        const convHuman = c.humanMode === true;
+        const inbox = inboxOf(c);
+        if (inbox === 'archived') return false;
 
         if (filter === 'bot') {
-          if (isConvArchived) return false;
-          if (convHuman) return false;
-          if (status !== 'bot') return false;
-        } else if (filter === 'mine') {
-          if (isConvArchived) return false;
-          const myDept = agent?.department;
-          if (!convHuman || (c.assignedTo !== myId && (!myDept || c.assignedTo !== myDept))) return false;
+          if (inbox !== 'bot') return false;
         } else if (filter === 'critical') {
-          if (isConvArchived) return false;
-          if (!c.critical) return false;
-        } else if (filter === 'urgent') {
-          if (isConvArchived) return false;
-          if (!convUrgent) return false;
-        } else if (filter === 'waiting') {
-          // Regla única del server: escaladas que todavía no tomó ningún agente
-          // (WhatsApp e Instagram; urgentes incluidas).
-          if (isConvArchived) return false;
-          if (pillOf(c).tone !== 'wait') return false;
-        } else if (filter === 'teams') {
-          if (isConvArchived) return false;
-          if (!convHuman) return false;
-          if (teamsDeptFilter && c.assignedTo !== teamsDeptFilter) return false;
-        } else if (filter === 'notifications') {
-          // Chats abiertos por una plantilla/difusión que el cliente todavía no respondió.
-          if (isConvArchived) return false;
-          if (!c.notifiedAt) return false;
-          const notifiedAt = tsToDate(c.notifiedAt);
-          const lastClientMsg = tsToDate(c.lastClientMessageAt);
-          if (notifiedAt && lastClientMsg && lastClientMsg >= notifiedAt) return false;
+          if (!isCritical(c, critCfg)) return false;
+        } else if (filter === 'preventa') {
+          if (inbox !== 'preventa') return false;
+        } else if (filter === 'postventa') {
+          if (!isPostventa(inbox)) return false;
+          if (postventaSub && inbox !== postventaSub) return false;
         }
 
         if (labelFilter && !(c.labels ?? []).includes(labelFilter)) return false;
         return true;
       });
 
-  if (filter === 'waiting') {
-    filtered.sort((a, b) => getSlaWaitMs(b) - getSlaWaitMs(a));
+  // Crítico: las que más esperan primero. Preventa/Postventa: las críticas
+  // arriba (más antiguas primero) y el resto como viene.
+  const criticalIds = new Set(conversations.filter(c => isCritical(c, critCfg)).map(c => c.id));
+  if (filter === 'critical') {
+    filtered.sort(byOldestWaiting);
+  } else if (filter === 'preventa' || filter === 'postventa') {
+    filtered.sort((a, b) => {
+      const ca = criticalIds.has(a.id), cb = criticalIds.has(b.id);
+      if (ca !== cb) return ca ? -1 : 1;
+      return ca ? byOldestWaiting(a, b) : 0;
+    });
+  }
+  const inboxCounts = { critical: criticalIds.size, preventa: 0, postventa: 0, postventa_no_recibio: 0, postventa_recibio: 0 };
+  for (const c of conversations) {
+    const inbox = inboxOf(c);
+    if (inbox === 'preventa') inboxCounts.preventa++;
+    else if (isPostventa(inbox)) { inboxCounts.postventa++; inboxCounts[inbox]++; }
   }
 
-  const waitingCount = conversations.filter(c => {
-    const s = c.status || 'bot';
-    return s !== 'bot_archived' && s !== 'resolved' && pillOf(c).tone === 'wait';
-  }).length;
   const selectedPill = selected ? pillOf(selected) : null;
 
   return (
@@ -1688,14 +1687,14 @@ export default function Conversations() {
             }).map(f => (
               <button
                 key={f.value}
-                onClick={() => { setFilter(f.value); if (f.value !== 'teams') setTeamsDeptFilter(''); }}
+                onClick={() => { setFilter(f.value); if (f.value !== 'postventa') setPostventaSub(''); }}
                 className={`${styles.filterChip} ${filter === f.value ? styles.filterChipActive : ''}`}
                 role="tab"
                 aria-selected={filter === f.value}
               >
                 {f.label}
-                {f.value === 'waiting' && waitingCount > 0 && (
-                  <em className={styles.filterChipCount}>{waitingCount > 99 ? '99+' : waitingCount}</em>
+                {inboxCounts[f.value] > 0 && (
+                  <em className={styles.filterChipCount}>{inboxCounts[f.value] > 99 ? '99+' : inboxCounts[f.value]}</em>
                 )}
               </button>
             ))}
@@ -1713,17 +1712,21 @@ export default function Conversations() {
               </select>
             )}
           </div>
-          {filter === 'teams' && departments.length > 0 && (
-            <select
-              className={styles.labelSelect}
-              value={teamsDeptFilter}
-              onChange={e => setTeamsDeptFilter(e.target.value)}
-            >
-              <option value="">Todos los departamentos</option>
-              {departments.map(d => (
-                <option key={d.id} value={d.id}>{d.name}</option>
+          {filter === 'postventa' && (
+            <div className={styles.chips} role="tablist" aria-label="Postventa">
+              {[['', 'Todas'], ['postventa_no_recibio', BANDEJA_LABELS.postventa_no_recibio], ['postventa_recibio', BANDEJA_LABELS.postventa_recibio]].map(([value, label]) => (
+                <button
+                  key={value || 'all'}
+                  onClick={() => setPostventaSub(value)}
+                  className={`${styles.filterChip} ${postventaSub === value ? styles.filterChipActive : ''}`}
+                  role="tab"
+                  aria-selected={postventaSub === value}
+                >
+                  {label}
+                  {value && inboxCounts[value] > 0 && <em className={styles.filterChipCount}>{inboxCounts[value]}</em>}
+                </button>
               ))}
-            </select>
+            </div>
           )}
         </div>
 
@@ -1745,6 +1748,7 @@ export default function Conversations() {
                 onClick={() => setSelected(c)}
                 pill={pillOf(c)}
                 nameMap={nameMap}
+                critical={criticalIds.has(c.id)}
               />
             ))
           )}
@@ -1817,16 +1821,30 @@ export default function Conversations() {
                       </select>
                     </span>
                   )}
+                  {!isArchived && selectedInbox !== 'bot' && (
+                    <select
+                      className={styles.bandejaSelect}
+                      value={selectedInbox}
+                      onChange={e => dispatch('set_bandeja', { bandeja: e.target.value })}
+                      disabled={updating}
+                      title="Mover a otra bandeja"
+                      aria-label="Bandeja"
+                    >
+                      {Object.entries(BANDEJA_LABELS).map(([k, label]) => (
+                        <option key={k} value={k}>{k === 'preventa' ? label : `Postventa · ${label}`}</option>
+                      ))}
+                    </select>
+                  )}
                   {!isArchived && (
                     <button
                       type="button"
-                      className={`${styles.iconBtn} ${isUrgentFlag ? styles.iconBtnUrgent : ''}`}
-                      onClick={() => dispatch(isUrgentFlag ? 'unset_urgent' : 'set_urgent')}
+                      className={`${styles.iconBtn} ${selected.critical ? styles.iconBtnUrgent : ''}`}
+                      onClick={() => dispatch(selected.critical ? 'unset_critical' : 'set_critical')}
                       disabled={updating}
-                      title={isUrgentFlag ? 'Quitar urgente' : 'Marcar como urgente'}
-                      aria-pressed={isUrgentFlag}
+                      title={selected.critical ? 'Quitar crítico' : 'Marcar como crítico'}
+                      aria-pressed={!!selected.critical}
                     >
-                      ⚡
+                      🔴
                     </button>
                   )}
                   {isArchived ? (
