@@ -66,11 +66,10 @@ Paso a paso (de a una pregunta por vez, en mensajes cortos):
 6. Antes de registrar, resumile en un mensaje lo que vas a cargar. Si confirma, usá registrar_cambio_devolucion.
 7. Confirmá con el número que te devuelve la herramienta, por ejemplo: "Tu solicitud CW-000123 quedó registrada; el equipo la revisa y te escribe." NUNCA prometas que se va a aprobar, ni fechas, plazos de retiro o de reintegro.
 
-Compra en LOCAL:
-- En los locales solo se hacen cambios, no devoluciones de dinero.
-- Los únicos locales que hacen cambios son ${CHANGE_LOCALS}. Alcorta NO hace cambios: nunca lo ofrezcas como lugar para hacer un cambio ni le digas al cliente que vaya a Alcorta a cambiar algo.
-- Si compró en ${CHANGE_LOCALS}: decile que se acerque al local donde compró con el producto (direcciones y horarios, de la información de la tienda). En ese caso no registres nada.
-- Si compró en Alcorta, o si te dice que realmente no puede ir al local, registralo igual como cambio de local (canal_compra "local") con local_compra y el motivo por el que no puede ir (motivo_no_puede_ir_al_local; si compró en Alcorta, poné eso como motivo si no hay otro).
+Compra en LOCAL (NUNCA se registra nada):
+- Las compras hechas en un local se resuelven en el local, en persona. Decile que se acerque con el producto en el horario habitual del local (direcciones y horarios, de la información de la tienda) y que ahí le hacen el cambio o la devolución. No registres nada, no mandes formularios y no le pidas más datos.
+- Alcorta NO hace cambios: nunca lo ofrezcas como lugar para hacer un cambio. Si compró en Alcorta, que vaya a ${CHANGE_LOCALS}.
+- Si dice que no puede ir, explicale con amabilidad que las compras de local se resuelven en el local. Si insiste o es un reclamo, derivá con [MOTIVO:cambio_devolucion|detalle].
 
 Compra WEB — EN PERSONA O ONLINE:
 - Si el cliente prefiere hacerlo en persona, que se acerque con el producto a ${CHANGE_LOCALS}: el local lo resuelve ahí mismo en su caja (cambio o devolución). En ese caso NO registres nada. Vale para cualquier motivo, también fallas.
@@ -87,7 +86,7 @@ Compra WEB — DEVOLUCIÓN online:
 
 Datos obligatorios:
 - Nombre y apellido.
-- Compra web: número de pedido (y email si hace falta validar). Compra en local: en qué local compró.
+- Número de pedido web (y email si hace falta validar).
 - Tipo (cambio o devolución) y motivo (falla o disconformidad), con el detalle.
 - Por cada producto: nombre, color, cantidad y el motivo de ese producto. Puede haber varios productos en la misma solicitud.
 - Si es cambio: qué quiere a cambio (nombre, color, cantidad). No mezcles QUÉ quiere a cambio con POR QUÉ lo cambia.
@@ -129,11 +128,9 @@ export const REGISTER_RETURN_TOOL = {
   input_schema: {
     type: 'object',
     properties: {
-      canal_compra: { type: 'string', enum: ['web', 'local'] },
+      canal_compra: { type: 'string', enum: ['web'], description: 'Solo compras web: las de local se resuelven en el local y no se registran' },
       numero_pedido: { type: 'string', description: 'Obligatorio si canal_compra es "web"' },
       email: { type: 'string', description: 'Email de la compra web, si lo diste en buscar_compra_para_cambio' },
-      local_compra: { type: 'string', description: 'Obligatorio si canal_compra es "local": Belgrano, Las Lomas de San Isidro o Alcorta' },
-      motivo_no_puede_ir_al_local: { type: 'string', description: 'Obligatorio si canal_compra es "local": por qué no puede hacer el cambio en el local' },
       tipo: { type: 'string', enum: ['cambio', 'devolucion'] },
       motivo: { type: 'string', enum: ['falla', 'disconformidad'] },
       detalle_motivo: { type: 'string', description: 'Qué pasó, en palabras del cliente' },
@@ -292,39 +289,6 @@ export function buildWebReturnBody(input = {}, { contactId, channel = 'whatsapp'
     requestedNewLines: reemplazo,
     logistics,
     customer: { name: str(input.nombre_cliente), phone, address, zone },
-    priority: resolvePriority(input.prioridad, motivo),
-  };
-}
-
-const ALCORTA = /alcorta/i;
-
-// POST /bot/web-returns/local (CAMBIO LOCAL)
-export function buildLocalReturnBody(input = {}, { contactId, channel = 'whatsapp' } = {}) {
-  const { tipo, motivo, productos, reemplazo } = commonChecks(input);
-  if (tipo !== 'cambio') throw new ReturnsInputError('En las compras de local solo se hacen cambios, no devoluciones de dinero. Explicaselo al cliente.');
-  const localName = str(input.local_compra);
-  if (!localName) throw new ReturnsInputError('Falta en qué local hizo la compra.');
-  let localReason = str(input.motivo_no_puede_ir_al_local);
-  if (!localReason && ALCORTA.test(localName)) localReason = 'Compró en Alcorta, que no hace cambios';
-  if (!localReason) throw new ReturnsInputError('Falta por qué no puede hacer el cambio en el local. Si puede ir, no se registra: indicale que vaya al local donde compró.');
-  const phone = channel === 'whatsapp' ? str(contactId) : '';
-  return {
-    channel,
-    botConversationId: str(contactId),
-    phone,
-    customer: { name: str(input.nombre_cliente), phone },
-    localName,
-    localReason,
-    kind: tipo,
-    reason: motivo,
-    reasonNote: reasonNoteOf(input),
-    returnLines: productos.map(p => ({
-      name: str(p.nombre),
-      color: str(p.color),
-      qty: qty(p.cantidad),
-      reasonNote: str(p.motivo),
-    })),
-    requestedNewLines: reemplazo,
     priority: resolvePriority(input.prioridad, motivo),
   };
 }

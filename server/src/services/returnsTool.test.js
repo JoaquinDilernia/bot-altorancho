@@ -92,18 +92,15 @@ test('registrar web: error 400 del backend se le explica a Claude', async () => 
   assert.match(out.error, /no aceptó la solicitud: Sistema de cambios: Solo se puede devolver 1/);
 });
 
-test('registrar local: usa /local, Instagram no sube evidencia', async () => {
-  const conv = { messages: [{ role: 'user', mediaType: 'image', mediaId: 'f1', timestamp: new Date() }] };
-  const { run, calls } = setup({ conv });
+test('registrar local: no se registra, se resuelve en el local', async () => {
+  const { run, calls } = setup();
   const out = await run('registrar_cambio_devolucion', {
-    canal_compra: 'local', local_compra: 'Alcorta', tipo: 'cambio', motivo: 'disconformidad', detalle_motivo: 'No le gustó',
+    canal_compra: 'local', tipo: 'cambio', motivo: 'disconformidad', detalle_motivo: 'No le gustó',
     productos: [{ nombre: 'Lámpara Sol', cantidad: 1 }], reemplazo: [{ nombre: 'Lámpara Luna', cantidad: 1 }], nombre_cliente: 'Juan',
   }, { contactId: 'ig-1', channel: 'instagram' });
-  assert.equal(calls.local.length, 1);
-  assert.equal(calls.local[0].phone, '');
-  assert.equal(calls.find.length, 0);
-  assert.equal(calls.upload.length, 0);
-  assert.match(out.resultado, /CW-000124/);
+  assert.equal(calls.local.length, 0);
+  assert.equal(calls.web.length, 0);
+  assert.match(out.error, /no se registran/);
 });
 
 test('registrar dos veces en el mismo ciclo: no crea otra, solo sube fotos nuevas', async () => {

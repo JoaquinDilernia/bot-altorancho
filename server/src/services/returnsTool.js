@@ -8,7 +8,6 @@ import {
   normalizeOrderRef,
   matchPurchaseLines,
   buildWebReturnBody,
-  buildLocalReturnBody,
   formatPurchaseForClaude,
   buildRegistrationResult,
   pickEvidenceMessages,
@@ -158,7 +157,8 @@ export function createReturnsToolRunner(deps) {
         const productos = matchPurchaseLines(input.productos ?? [], purchase.returnable ?? []);
         created = await deps.client.createWebReturn(buildWebReturnBody({ ...input, numero_pedido: ref, productos }, ctx));
       } else if (canal === 'local') {
-        created = await deps.client.createLocalReturn(buildLocalReturnBody(input, ctx));
+        // Las compras de local se resuelven en el local: no se registran.
+        throw new ReturnsInputError('Las compras de local no se registran: indicale que se acerque con el producto al local en su horario habitual y que ahí le hacen el cambio o la devolución.');
       } else {
         throw new ReturnsInputError('Falta canal_compra: "web" o "local".');
       }

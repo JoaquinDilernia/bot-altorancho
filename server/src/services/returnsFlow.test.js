@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   returnsFlowMode, isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS,
-  buildWebReturnBody, buildLocalReturnBody, ReturnsInputError, resolvePriority, logisticsFor,
+  buildWebReturnBody, ReturnsInputError, resolvePriority, logisticsFor,
   matchPurchaseLines, pickEvidenceMessages, normalizeEvidenceMime, buildRegistrationResult,
   formatPurchaseForClaude, normalizeOrderRef,
 } from './returnsFlow.js';
@@ -56,7 +56,7 @@ test('instrucciones: anulan el formulario de la KB y no prometen aprobación ni 
 test('tools: nombres y esquemas', () => {
   assert.deepEqual(RETURNS_TOOLS.map(t => t.name), ['buscar_compra_para_cambio', 'registrar_cambio_devolucion']);
   const reg = RETURNS_TOOLS[1].input_schema;
-  assert.deepEqual(reg.properties.canal_compra.enum, ['web', 'local']);
+  assert.deepEqual(reg.properties.canal_compra.enum, ['web']);
   assert.deepEqual(reg.properties.logistica.enum, ['retiro_domicilio', 'envio_cliente']);
   assert.deepEqual(reg.properties.prioridad.enum, ['critica', 'alta', 'normal']);
   for (const t of RETURNS_TOOLS) JSON.stringify(t); // serializable
@@ -112,41 +112,6 @@ test('cuerpo web: devolución sin reemplazo, Instagram sin teléfono, disconform
   assert.deepEqual(body.logistics, { mode: 'envio_cliente', payer: 'cliente' });
   assert.equal(body.priority, 'normal');
   assert.equal(body.reasonNote, 'Llegó con una pata rota');
-});
-
-const localInput = {
-  canal_compra: 'local', local_compra: 'Belgrano', motivo_no_puede_ir_al_local: 'Vive en Mar del Plata',
-  tipo: 'cambio', motivo: 'disconformidad', detalle_motivo: 'No combina', prioridad: 'critica',
-  productos: [{ nombre: 'Mesa Nova', color: 'natural', cantidad: 1, motivo: 'no combina' }],
-  reemplazo: [{ nombre: 'Mesa Nova', color: 'negra' }],
-  nombre_cliente: 'Juan Gómez',
-};
-
-test('cuerpo local (CAMBIO LOCAL): mapea al contrato de /local', () => {
-  const body = buildLocalReturnBody(localInput, { contactId: PHONE, channel: 'whatsapp' });
-  assert.deepEqual(body, {
-    channel: 'whatsapp',
-    botConversationId: PHONE,
-    phone: PHONE,
-    customer: { name: 'Juan Gómez', phone: PHONE },
-    localName: 'Belgrano',
-    localReason: 'Vive en Mar del Plata',
-    kind: 'cambio',
-    reason: 'disconformidad',
-    reasonNote: 'No combina',
-    returnLines: [{ name: 'Mesa Nova', color: 'natural', qty: 1, reasonNote: 'no combina' }],
-    requestedNewLines: [{ name: 'Mesa Nova', color: 'negra', qty: 1 }],
-    priority: 'critica',
-  });
-});
-
-test('cuerpo local: Alcorta sin motivo usa el motivo por defecto; los demás lo exigen; no hay devolución', () => {
-  const ctx = { contactId: PHONE };
-  const alcorta = buildLocalReturnBody({ ...localInput, local_compra: 'Alcorta', motivo_no_puede_ir_al_local: '' }, ctx);
-  assert.match(alcorta.localReason, /Alcorta/);
-  assert.throws(() => buildLocalReturnBody({ ...localInput, motivo_no_puede_ir_al_local: '' }, ctx), /no puede hacer el cambio en el local/);
-  assert.throws(() => buildLocalReturnBody({ ...localInput, local_compra: '' }, ctx), /en qué local/);
-  assert.throws(() => buildLocalReturnBody({ ...localInput, tipo: 'devolucion' }, ctx), /solo se hacen cambios/);
 });
 
 test('prioridad y logística', () => {
