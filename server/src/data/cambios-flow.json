@@ -203,6 +203,14 @@
             ]
           },
           {
+            "type": "TextInput",
+            "name": "nombre",
+            "label": "Nombre y apellido",
+            "input-type": "text",
+            "init-value": "${data.nombre}",
+            "required": true
+          },
+          {
             "type": "If",
             "condition": "${data.motivo} == 'falla'",
             "then": [
@@ -232,6 +240,55 @@
                 "init-value": "${data.direccion}",
                 "required": false,
                 "max-length": 300
+              },
+              {
+                "type": "If",
+                "condition": "${form.logistica_falla} == 'presencial'",
+                "then": [
+                  {
+                    "type": "Footer",
+                    "label": "Enviar",
+                    "on-click-action": {
+                      "name": "complete",
+                      "payload": {
+                        "productos": "${data.productos}",
+                        "tipo": "${data.tipo}",
+                        "motivo": "${data.motivo}",
+                        "detalle": "${data.detalle}",
+                        "reemplazo": "${form.reemplazo}",
+                        "reemplazo_detalle": "${form.reemplazo_detalle}",
+                        "direccion": "${form.direccion}",
+                        "logistica": "${form.logistica}",
+                        "nombre": "${form.nombre}",
+                        "logistica_falla": "${form.logistica_falla}"
+                      }
+                    }
+                  }
+                ],
+                "else": [
+                  {
+                    "type": "Footer",
+                    "label": "Siguiente",
+                    "on-click-action": {
+                      "name": "navigate",
+                      "next": {
+                        "type": "screen",
+                        "name": "FOTOS"
+                      },
+                      "payload": {
+                        "productos": "${data.productos}",
+                        "tipo": "${data.tipo}",
+                        "motivo": "${data.motivo}",
+                        "detalle": "${data.detalle}",
+                        "reemplazo": "${form.reemplazo}",
+                        "reemplazo_detalle": "${form.reemplazo_detalle}",
+                        "direccion": "${form.direccion}",
+                        "logistica_falla": "${form.logistica_falla}",
+                        "nombre": "${form.nombre}"
+                      }
+                    }
+                  }
+                ]
               }
             ],
             "else": [
@@ -252,16 +309,94 @@
                     "description": "San Isidro (Las Lomas) o Belgrano: lo resolvés ahí mismo, sin cargar nada acá."
                   }
                 ]
+              },
+              {
+                "type": "Footer",
+                "label": "Enviar solicitud",
+                "on-click-action": {
+                  "name": "complete",
+                  "payload": {
+                    "productos": "${data.productos}",
+                    "tipo": "${data.tipo}",
+                    "motivo": "${data.motivo}",
+                    "detalle": "${data.detalle}",
+                    "reemplazo": "${form.reemplazo}",
+                    "reemplazo_detalle": "${form.reemplazo_detalle}",
+                    "direccion": "${form.direccion}",
+                    "logistica": "${form.logistica}",
+                    "nombre": "${form.nombre}",
+                    "logistica_falla": "${form.logistica_falla}"
+                  }
+                }
               }
             ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "FOTOS",
+      "title": "Fotos de la falla",
+      "terminal": true,
+      "data": {
+        "productos": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "__example__": [
+            "257572#1"
+          ]
+        },
+        "tipo": {
+          "type": "string",
+          "__example__": "cambio"
+        },
+        "motivo": {
+          "type": "string",
+          "__example__": "falla"
+        },
+        "detalle": {
+          "type": "string",
+          "__example__": "No prende"
+        },
+        "reemplazo": {
+          "type": "string",
+          "__example__": "mismo"
+        },
+        "reemplazo_detalle": {
+          "type": "string",
+          "__example__": ""
+        },
+        "direccion": {
+          "type": "string",
+          "__example__": "Olivares 212, Tigre"
+        },
+        "logistica_falla": {
+          "type": "string",
+          "__example__": "retiro_domicilio"
+        },
+        "nombre": {
+          "type": "string",
+          "__example__": "Malena Ducrey"
+        }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "TextBody",
+            "text": "Subí al menos una foto donde se vea el problema (hasta 10). Si tenés un video, mandalo después por el chat."
           },
           {
-            "type": "TextInput",
-            "name": "nombre",
-            "label": "Nombre y apellido",
-            "input-type": "text",
-            "init-value": "${data.nombre}",
-            "required": true
+            "type": "PhotoPicker",
+            "name": "fotos",
+            "label": "Fotos del problema",
+            "description": "Obligatorio: al menos 1 foto.",
+            "photo-source": "camera_gallery",
+            "min-uploaded-photos": 1,
+            "max-uploaded-photos": 10,
+            "max-file-size-kb": 15360
           },
           {
             "type": "Footer",
@@ -273,12 +408,12 @@
                 "tipo": "${data.tipo}",
                 "motivo": "${data.motivo}",
                 "detalle": "${data.detalle}",
-                "reemplazo": "${form.reemplazo}",
-                "reemplazo_detalle": "${form.reemplazo_detalle}",
-                "direccion": "${form.direccion}",
-                "logistica": "${form.logistica}",
-                "nombre": "${form.nombre}",
-                "logistica_falla": "${form.logistica_falla}"
+                "reemplazo": "${data.reemplazo}",
+                "reemplazo_detalle": "${data.reemplazo_detalle}",
+                "direccion": "${data.direccion}",
+                "logistica_falla": "${data.logistica_falla}",
+                "nombre": "${data.nombre}",
+                "fotos": "${form.fotos}"
               }
             }
           }

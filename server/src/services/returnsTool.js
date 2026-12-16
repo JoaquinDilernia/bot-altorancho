@@ -192,7 +192,7 @@ export function createReturnsToolRunner(deps) {
         else job.catch(() => {});
       }
     }
-    return { ...buildRegistrationResult({ number, duplicate: !!created?.duplicate, evidenceCount: picks.length }), number, duplicate: !!created?.duplicate };
+    return { ...buildRegistrationResult({ number, duplicate: !!created?.duplicate, evidenceCount: picks.length }), number, id: requestId, duplicate: !!created?.duplicate };
   }
 
   // Sube a la solicitud ya registrada las fotos/videos nuevos de la charla.
@@ -209,5 +209,7 @@ export function createReturnsToolRunner(deps) {
     return { error: `Herramienta desconocida: ${name}` };
   };
   runReturnsTool.attachEvidence = attachEvidence;
+  // Fotos del formulario: [{ mediaId }] → se suben a la solicitud (espera a terminar).
+  runReturnsTool.uploadMedia = (contactId, requestId, picks) => uploadEvidenceFor(contactId, requestId, picks);
   return runReturnsTool;
 }

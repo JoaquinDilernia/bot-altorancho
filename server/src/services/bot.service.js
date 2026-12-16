@@ -50,7 +50,7 @@ import * as posReturns from './posReturns.js';
 import {
   returnsFormFlowId, RETURNS_FORM_SCREEN, RETURNS_FORM_CTA, RETURNS_FORM_START_MESSAGE, buildReturnsFormInstructions,
   formResponseToToolInput, formSummaryForHistory, buildFormDoneMessage, FORM_ERROR_MESSAGE,
-  isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS, isInPersonChoice, inPersonMessage,
+  isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS, isInPersonChoice, inPersonMessage, formPhotos,
 } from './returnsForm.js';
 
 // Captura números Odoo (S08121), TiendaNube (TN1999675391) y números puros.
@@ -1204,7 +1204,18 @@ async function handleReturnsFormReply({ from, msg, conversation, contactName, me
     });
     return;
   }
-  await replyAndSave(from, buildFormDoneMessage({ number: result.number, input, duplicate: result.duplicate }));
+  // Fotos subidas en el formulario (pantalla FOTOS, obligatoria en fallas con retiro).
+  let photos = 0;
+  const picks = formPhotos(resp);
+  if (picks.length && result.id) {
+    const uploaded = await runReturnsTool.uploadMedia(from, result.id, picks).catch(err => {
+      console.error(`[returns] ${from}: error subiendo fotos del formulario:`, err.message);
+      return [];
+    });
+    photos = uploaded.length;
+    console.log(`[returns] ${from}: fotos del formulario subidas ${photos}/${picks.length}`);
+  }
+  await replyAndSave(from, buildFormDoneMessage({ number: result.number, input, duplicate: result.duplicate, photos }));
   if (input.motivo === 'falla') {
     await ref.update({ 'returnForm.evidenceUntil': new Date(Date.now() + EVIDENCE_WINDOW_MS) }).catch(() => {});
   }

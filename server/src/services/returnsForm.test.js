@@ -122,7 +122,9 @@ test('flag del formulario', () => {
 
 test('el JSON del formulario parsea y sus pantallas coinciden con el código', () => {
   const flow = JSON.parse(readFileSync(new URL('../data/cambios-flow.json', import.meta.url), 'utf8'));
-  assert.deepEqual(flow.screens.map(s => s.id), ['CAMBIO', 'ENTREGA']);
+  assert.deepEqual(flow.screens.map(s => s.id), ['CAMBIO', 'ENTREGA', 'FOTOS']);
+  const fotos = flow.screens[2].layout.children.find(c => c.type === 'PhotoPicker');
+  assert.equal(fotos['min-uploaded-photos'], 1);
 });
 
 // ---- runner: buscar compra con formulario ----
@@ -187,4 +189,15 @@ test('no se manda otro formulario del mismo pedido si ya se mandó hace poco', a
   const out = await run('buscar_compra_para_cambio', { numero_pedido: '65999' }, { contactId: '549', channel: 'whatsapp', turn });
   assert.match(out.resultado, /NO lo mandes de nuevo/);
   assert.equal(turn.returnForm, undefined);
+});
+
+test('fotos del formulario: lee los ids y el mensaje final las confirma', async () => {
+  const { formPhotos } = await import('./returnsForm.js');
+  assert.deepEqual(formPhotos({ fotos: [{ id: '36311', mime_type: 'image/jpeg', file_name: 'a.jpg', sha256: 'x' }, { file_name: 'sin id' }] }), [{ mediaId: '36311', mimeType: 'image/jpeg' }]);
+  assert.deepEqual(formPhotos({ fotos: '[{"\u0069d":"9"}]' }).map(p => p.mediaId), ['9']);
+  assert.deepEqual(formPhotos({}), []);
+  const msg = buildFormDoneMessage({ number: 'CW-9', input: { motivo: 'falla', nombre_cliente: 'Ana' }, photos: 2 });
+  assert.match(msg, /Recibimos 2 fotos/);
+  assert.doesNotMatch(msg, /Mandanos por acá fotos/);
+  assert.match(buildFormDoneMessage({ number: 'CW-9', input: { motivo: 'falla' }, photos: 0 }), /Mandanos por acá fotos/);
 });

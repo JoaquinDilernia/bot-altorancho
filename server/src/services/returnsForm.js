@@ -172,7 +172,17 @@ export function formSummaryForHistory(input = {}) {
   return parts.join(' · ');
 }
 
-export function buildFormDoneMessage({ number, input = {}, duplicate = false } = {}) {
+// Fotos que subió en el formulario: [{ id, mime_type, … }] (las baja el bot con la Media API).
+export function formPhotos(response = {}) {
+  let list = response?.fotos;
+  if (typeof list === 'string') { try { list = JSON.parse(list); } catch { list = []; } }
+  return (Array.isArray(list) ? list : [])
+    .map(p => ({ mediaId: str(p?.id ?? p?.media_id), mimeType: str(p?.mime_type) }))
+    .filter(p => p.mediaId)
+    .slice(0, 10);
+}
+
+export function buildFormDoneMessage({ number, input = {}, duplicate = false, photos = 0 } = {}) {
   const n = str(number);
   const first = str(input.nombre_cliente).split(/\s+/)[0];
   const hi = first && first !== 'Cliente' ? `¡Listo, ${first}!` : '¡Listo!';
@@ -180,7 +190,9 @@ export function buildFormDoneMessage({ number, input = {}, duplicate = false } =
     ? `${hi} Ya tenías una solicitud abierta para este pedido: *${n}*.`
     : `${hi} Tu solicitud *${n}* quedó registrada.`;
   let how = '';
-  if (input.motivo === 'falla') {
+  if (input.motivo === 'falla' && photos > 0) {
+    how = `\n\n📎 Recibimos ${photos} foto${photos === 1 ? '' : 's'}. Si tenés un video del problema, mandalo por acá y lo sumamos.`;
+  } else if (input.motivo === 'falla') {
     how = '\n\n📸 Mandanos por acá fotos o un video donde se vea el problema, así lo sumamos a tu solicitud.';
   } else {
     const after = input.tipo === 'devolucion' ? ' Cuando llega, se gestiona el reintegro online.' : '';
