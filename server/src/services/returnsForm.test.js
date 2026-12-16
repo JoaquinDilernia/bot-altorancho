@@ -201,3 +201,42 @@ test('fotos del formulario: lee los ids y el mensaje final las confirma', async 
   assert.doesNotMatch(msg, /Mandanos por acá fotos/);
   assert.match(buildFormDoneMessage({ number: 'CW-9', input: { motivo: 'falla' }, photos: 0 }), /Mandanos por acá fotos/);
 });
+
+// ---- envío manual desde el panel ----
+import {
+  isWaWindowOpen, manualFormIntro, manualFormTemplateParams, buildFormTemplateObject, manualFormLookupMessage,
+  returnsFormTemplateName, manualFormHistoryText,
+} from './returnsForm.js';
+
+test('isWaWindowOpen: 24 h desde el último mensaje del cliente', () => {
+  const now = Date.parse('2026-12-16T20:00:00Z');
+  assert.equal(isWaWindowOpen(new Date('2026-12-16T10:00:00Z'), now), true);
+  assert.equal(isWaWindowOpen({ _seconds: Date.parse('2026-12-15T19:00:00Z') / 1000 }, now), false);
+  assert.equal(isWaWindowOpen(null, now), false);
+});
+
+test('manualFormIntro / params: primer nombre y pedido', () => {
+  assert.match(manualFormIntro({ name: 'Stefania Sivori', ref: '64216' }), /^¡Hola Stefania! .*pedido #64216/);
+  assert.match(manualFormIntro({ name: '', ref: '1' }), /^¡Hola! /);
+  assert.deepEqual(manualFormTemplateParams({ name: 'Ana Pérez', ref: '20610' }), ['Ana', '20610']);
+  assert.deepEqual(manualFormTemplateParams({ name: '', ref: '20610' }), ['cliente', '20610']);
+  assert.equal(manualFormHistoryText({ ref: '1', viaTemplate: true }), '[Formulario de cambios enviado (plantilla)] Pedido #1');
+});
+
+test('buildFormTemplateObject: cuerpo + botón flow con token y datos', () => {
+  const t = buildFormTemplateObject({ template: 'formulario_cambio', params: ['Ana', '20610'], token: 'cambio:20610:1', data: { titulo: 'Pedido #20610' } });
+  assert.deepEqual(t, {
+    name: 'formulario_cambio', language: { code: 'es_AR' },
+    components: [
+      { type: 'body', parameters: [{ type: 'text', text: 'Ana' }, { type: 'text', text: '20610' }] },
+      { type: 'button', sub_type: 'flow', index: '0', parameters: [{ type: 'action', action: { flow_token: 'cambio:20610:1', flow_action_data: { titulo: 'Pedido #20610' } } }] },
+    ],
+  });
+});
+
+test('returnsFormTemplateName y mensajes de error de la búsqueda', () => {
+  assert.equal(returnsFormTemplateName({}), 'formulario_cambio');
+  assert.equal(returnsFormTemplateName({ RETURNS_FORM_TEMPLATE: ' otra ' }), 'otra');
+  assert.match(manualFormLookupMessage({ status: 403 }), /email/);
+  assert.match(manualFormLookupMessage({ status: 404 }), /No encontré/);
+});

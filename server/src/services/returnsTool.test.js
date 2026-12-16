@@ -162,3 +162,34 @@ test('whatsapp: la falla no exige foto en el registro (la pide el formulario)', 
   assert.equal(out.error, undefined);
   assert.equal(calls.web.length, 1);
 });
+
+test('prepareManualForm: valida la compra, guarda el estado y devuelve los datos del formulario', async () => {
+  const saved = [];
+  const { run, calls } = setup();
+  // setup() no trae formFlowId ni saveReturnForm: se arma uno con esas deps.
+  const run2 = createReturnsToolRunner({
+    client: { findPurchase: async (q) => { calls.find.push(q); return PURCHASE; } },
+    formFlowId: () => 'FLOW1',
+    saveReturnForm: async (id, s) => { saved.push({ id, ...s }); },
+    now: () => new Date('2026-12-16T12:00:00Z'),
+    log: { info: () => {}, error: () => {} },
+  });
+  const out = await run2.prepareManualForm(PHONE, { ref: '#20610', contactName: 'Ana' });
+  assert.deepEqual(calls.find, [{ ref: '20610', phone: PHONE, email: undefined }]);
+  assert.equal(out.flowId, 'FLOW1');
+  assert.equal(out.ref, '20610');
+  assert.equal(out.data.productos.length, 2);
+  assert.equal(saved[0].token, out.token);
+  assert.equal(saved[0].ref, '20610');
+  assert.equal(typeof run.prepareManualForm, 'function');
+});
+
+test('prepareManualForm: errores claros (sin formulario, sin pedido, teléfono no coincide)', async () => {
+  const base = { saveReturnForm: async () => {}, log: { info: () => {}, error: () => {} } };
+  const off = createReturnsToolRunner({ ...base, client: {}, formFlowId: () => null });
+  await assert.rejects(off.prepareManualForm(PHONE, { ref: '1' }), { name: 'ReturnsInputError', message: /no está activo/ });
+  const on = (findPurchase) => createReturnsToolRunner({ ...base, client: { findPurchase }, formFlowId: () => 'F' });
+  await assert.rejects(on(async () => PURCHASE).prepareManualForm(PHONE, { ref: '' }), { message: /Falta el número/ });
+  await assert.rejects(on(async () => { throw new PosReturnsError('x', { status: 403, code: 'http' }); }).prepareManualForm(PHONE, { ref: '5' }), { message: /email/ });
+  await assert.rejects(on(async () => ({ ...PURCHASE, returnable: [] })).prepareManualForm(PHONE, { ref: '5' }), { message: /no tiene productos/ });
+});

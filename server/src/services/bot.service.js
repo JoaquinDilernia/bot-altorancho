@@ -19,13 +19,14 @@ import {
   setUrgentFlag,
   addLabelToConversation,
   setMenuState,
+  updateMessageStatus,
 } from './conversation.service.js';
 import { findOrder, findOrdersByEmail, getOrderById as getTNOrderById, formatOrderStatus, searchProducts, formatWebStock, getProductById } from './tiendanube.service.js';
 import { createCartLink } from './cart.js';
 import { withCartUtm } from './cartAttribution.js';
 import { recordBotCart } from './botCart.service.js';
 import { findOdooOrder, findOdooOrdersByContact, findOdooOrdersByName, formatOdooOrder, getStockBySku, formatStockInfo, findPosOrder, findPosOrdersByContact, formatPosOrder, LOCAL_STORES } from './odoo.service.js';
-import { sendWhatsAppMessage, sendInstagramMessage, downloadMediaAsBase64, sendWhatsAppInteractiveList, sendWhatsAppInteractiveButtons, sendWhatsAppFlow } from './meta.service.js';
+import { sendWhatsAppMessage, sendInstagramMessage, downloadMediaAsBase64, sendWhatsAppInteractiveList, sendWhatsAppInteractiveButtons, sendWhatsAppFlow, sendWhatsAppTemplateObject } from './meta.service.js';
 import {
   getOrCreateCustomer,
   enrichCustomerFromTiendaNube,
@@ -45,13 +46,15 @@ import { findSimpliContext, buildSimpliInstructions, parseAnyEscalation, SIMPLI_
 import { transcribeAudio } from './transcription.service.js';
 import { downloadMetaMedia } from './meta.service.js';
 import admin from 'firebase-admin';
-import { isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS, RETURNS_TOOL_NAMES, RETURNS_FLOW_START_MESSAGE } from './returnsFlow.js';
+import { isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS, RETURNS_TOOL_NAMES, RETURNS_FLOW_START_MESSAGE, ReturnsInputError } from './returnsFlow.js';
+import { randomUUID } from 'node:crypto';
 import { createReturnsToolRunner } from './returnsTool.js';
 import * as posReturns from './posReturns.js';
 import {
   returnsFormFlowId, RETURNS_FORM_SCREEN, RETURNS_FORM_CTA, RETURNS_FORM_START_MESSAGE, buildReturnsFormInstructions,
   formResponseToToolInput, formSummaryForHistory, buildFormDoneMessage, FORM_ERROR_MESSAGE,
   isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS, isInPersonChoice, inPersonMessage, formPhotos,
+  isWaWindowOpen, manualFormIntro, manualFormTemplateParams, buildFormTemplateObject, manualFormHistoryText, returnsFormTemplateName,
 } from './returnsForm.js';
 
 // Captura números Odoo (S08121), TiendaNube (TN1999675391) y números puros.
@@ -1167,6 +1170,40 @@ async function sendReturnsForm(to, bodyText, form) {
     const fallback = `${bodyText ? `${bodyText}\n\n` : ''}Contame: ¿qué producto es, querés cambiarlo o devolverlo, y qué pasó?`;
     await appendMessage(to, { role: 'assistant', content: fallback });
     await sendWhatsAppMessage(to, fallback);
+  }
+}
+
+// Envío manual del formulario desde el panel (Atención / Admin). Ventana de
+// 24 h abierta → mensaje interactivo; cerrada → plantilla con el botón.
+// Errores para la persona del panel: ReturnsInputError con el texto a mostrar.
+export async function sendManualReturnsForm(contactId, { ref, email = '', agentName = null, agentEmail = null } = {}) {
+  const doc = await getDb().collection(CONVERSATIONS).doc(contactId).get();
+  if (!doc.exists) throw new ReturnsInputError('Conversación no encontrada.');
+  const conv = doc.data();
+  if (conv.channel !== 'whatsapp') throw new ReturnsInputError('El formulario solo se puede mandar por WhatsApp.');
+  const form = await runReturnsTool.prepareManualForm(contactId, { ref, email, contactName: conv.contactName });
+  const name = form.purchase?.customerName || conv.contactName || '';
+  const viaTemplate = !isWaWindowOpen(conv.lastClientMessageAt);
+  const template = returnsFormTemplateName();
+  const intro = manualFormIntro({ name, ref: form.ref });
+  const msgId = randomUUID();
+  await appendMessage(contactId, {
+    role: 'admin', content: `${manualFormHistoryText({ ref: form.ref, viaTemplate })}\n${intro}`, msgId, msgStatus: 'sending', agentName, agentEmail,
+  });
+  try {
+    const waMsgId = viaTemplate
+      ? await sendWhatsAppTemplateObject(contactId, buildFormTemplateObject({ template, params: manualFormTemplateParams({ name, ref: form.ref }), token: form.token, data: form.data }))
+      : await sendWhatsAppFlow(contactId, intro, { flowId: form.flowId, flowToken: form.token, cta: RETURNS_FORM_CTA, screen: RETURNS_FORM_SCREEN, data: form.data, draft: FORM_DRAFT() });
+    await updateMessageStatus(contactId, msgId, 'sent', waMsgId).catch(() => {});
+    console.log(`[returns] ${contactId}: formulario manual enviado (pedido #${form.ref}${viaTemplate ? ', plantilla' : ''})`);
+    return { ok: true, viaTemplate, ref: form.ref };
+  } catch (err) {
+    await updateMessageStatus(contactId, msgId, 'error').catch(() => {});
+    const detail = err.response?.data?.error?.message ?? err.message;
+    console.error(`[returns] ${contactId}: no se pudo mandar el formulario manual:`, err.response?.data ?? err.message);
+    throw new ReturnsInputError(viaTemplate
+      ? `No se pudo mandar la plantilla "${template}" (¿ya la aprobó Meta?): ${detail}`
+      : `No se pudo mandar el formulario: ${detail}`);
   }
 }
 

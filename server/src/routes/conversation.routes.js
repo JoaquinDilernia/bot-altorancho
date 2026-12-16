@@ -41,6 +41,8 @@ import { getDb } from '../services/firebase.service.js';
 import { generateConversationSummary } from '../services/claude.service.js';
 import { toWaContactId } from '../services/phone.js';
 import { waitingVisibleTo } from '../services/waiting.js';
+import { sendManualReturnsForm } from '../services/bot.service.js';
+import { requireAtLeastAtencionCliente } from '../middleware/requireAuth.js';
 import { forwardTargetsAllowed, captionFromContent, FORWARD_MAX_TARGETS, FORWARD_MAX_MESSAGES } from '../services/forward.js';
 
 const router = Router();
@@ -398,6 +400,19 @@ router.post('/:contactId/reply', async (req, res) => {
     res.json({ ok: true });
   } catch (err) {
     res.status(500).json({ error: err.message });
+  }
+});
+
+// Formulario de cambios y devoluciones mandado a mano (Atención / Admin).
+// body: { ref, email? }. Con la ventana de 24 h cerrada sale por plantilla.
+router.post('/:contactId/returns-form', requireAtLeastAtencionCliente, async (req, res) => {
+  try {
+    const out = await sendManualReturnsForm(req.params.contactId, {
+      ref: req.body?.ref, email: req.body?.email, agentName: req.agent?.name ?? null, agentEmail: req.agent?.email ?? null,
+    });
+    res.json(out);
+  } catch (err) {
+    res.status(err?.name === 'ReturnsInputError' ? 400 : 500).json({ error: err.message });
   }
 });
 

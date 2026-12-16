@@ -5,6 +5,7 @@ import { authFetch, BASE_URL } from '../lib/api';
 import { useNotifications } from '../hooks/useNotifications.js';
 import { useBrand } from '../contexts/BrandContext';
 import BotFace from '../components/ui/BotFace';
+import ReturnsFormSender from '../components/ReturnsFormSender/ReturnsFormSender';
 import { avatarColor, pillFor, initials, listTime, buildTimeline, mergeWaiting } from '../lib/conversationView';
 import { BANDEJA_LABELS, inboxOf, isPostventa, isCritical, byOldestWaiting, isTeamConv, teamAreas } from '../lib/bandejas';
 import styles from './Conversations.module.css';
@@ -2464,6 +2465,10 @@ export default function Conversations() {
               <span className={styles.profileHeroSince}>Cliente desde {formatMonthYear(customer.firstContactAt)}</span>
             )}
           </div>
+
+          {seesBandejas(agent) && (
+            <ReturnsFormSender conv={selected} orders={customer?.tnOrders ?? []} onSent={() => loadMessages(selected.id)} />
+          )}
 
           {customer ? (
             <>

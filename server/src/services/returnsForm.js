@@ -247,3 +247,69 @@ export function formRecentlySent(form, ref, now = Date.now()) {
   const sent = at?.toMillis ? at.toMillis() : (at?._seconds != null ? at._seconds * 1000 : (at ? new Date(at).getTime() : NaN));
   return Number.isFinite(sent) && now - sent < FORM_RESEND_GAP_MS;
 }
+
+// ---------------------------------------------- envío manual (panel) ----
+// Atención al cliente manda el formulario desde el chat con el número de
+// pedido. Con la ventana de 24 h abierta sale como mensaje interactivo; si no,
+// con la plantilla aprobada que tiene el botón del formulario.
+// OJO: la plantilla queda atada al flow con el que se creó
+// (scripts/crear-plantilla-formulario-cambio.mjs): si cambia
+// META_RETURNS_FLOW_ID hay que crear otra y apuntar RETURNS_FORM_TEMPLATE.
+export const RETURNS_FORM_TEMPLATE_DEFAULT = 'formulario_cambio';
+export const RETURNS_FORM_TEMPLATE_LANG = 'es_AR';
+export const WA_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+export function returnsFormTemplateName(env = process.env) {
+  return str(env?.RETURNS_FORM_TEMPLATE) || RETURNS_FORM_TEMPLATE_DEFAULT;
+}
+
+export function isWaWindowOpen(lastClientMessageAt, now = Date.now()) {
+  const at = lastClientMessageAt?.toMillis ? lastClientMessageAt.toMillis()
+    : (lastClientMessageAt?._seconds != null ? lastClientMessageAt._seconds * 1000
+      : (lastClientMessageAt ? new Date(lastClientMessageAt).getTime() : NaN));
+  return Number.isFinite(at) && now - at < WA_WINDOW_MS;
+}
+
+function firstName(name) {
+  const f = str(name).split(/\s+/)[0];
+  return f && f !== 'Cliente' ? f : '';
+}
+
+// Texto del mensaje interactivo (ventana abierta).
+export function manualFormIntro({ name, ref } = {}) {
+  const hi = firstName(name) ? `¡Hola ${firstName(name)}!` : '¡Hola!';
+  return `${hi} Te mandamos el formulario para gestionar tu cambio o devolución del pedido #${str(ref)}. Tocá el botón para completarlo 👇`;
+}
+
+// Parámetros del cuerpo de la plantilla: {{1}} nombre, {{2}} pedido.
+export function manualFormTemplateParams({ name, ref } = {}) {
+  return [firstName(name) || 'cliente', str(ref)];
+}
+
+// Objeto `template` de Cloud API con el botón de formulario (sub_type flow).
+export function buildFormTemplateObject({ template, language = RETURNS_FORM_TEMPLATE_LANG, params = [], token, data } = {}) {
+  return {
+    name: template,
+    language: { code: language },
+    components: [
+      { type: 'body', parameters: params.map((p) => ({ type: 'text', text: str(p) || '-' })) },
+      {
+        type: 'button', sub_type: 'flow', index: '0',
+        parameters: [{ type: 'action', action: { flow_token: token, ...(data && { flow_action_data: data }) } }],
+      },
+    ],
+  };
+}
+
+// Lo que queda en el historial del chat.
+export function manualFormHistoryText({ ref, viaTemplate = false } = {}) {
+  return `[Formulario de cambios enviado${viaTemplate ? ' (plantilla)' : ''}] Pedido #${str(ref)}`;
+}
+
+// Error de la búsqueda de la compra → texto para la persona del panel.
+export function manualFormLookupMessage(err) {
+  if (err?.status === 403) return 'El teléfono de este chat no coincide con el de la compra. Pedile al cliente el email con el que compró y cargalo.';
+  if (err?.status === 404) return 'No encontré esa compra web. Revisá el número de pedido.';
+  if (err?.status === 400) return `El sistema no aceptó la búsqueda: ${err.message}`;
+  return `No se pudo consultar la compra: ${err?.message ?? 'error desconocido'}`;
+}

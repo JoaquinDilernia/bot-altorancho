@@ -15,7 +15,7 @@ import {
   MAX_EVIDENCE_BYTES,
   toMillis,
 } from './returnsFlow.js';
-import { buildFormData, buildFormState, newFormToken, formSentToolResult, formRecentlySent } from './returnsForm.js';
+import { buildFormData, buildFormState, newFormToken, formSentToolResult, formRecentlySent, manualFormLookupMessage } from './returnsForm.js';
 
 // Identifica "la misma solicitud" dentro de una charla: web + pedido, o local.
 export function returnKey(input = {}) {
@@ -208,12 +208,35 @@ export function createReturnsToolRunner(deps) {
     return picks.length ? uploadEvidenceFor(contactId, conv.webReturnId, picks) : [];
   }
 
+  // Envío manual desde el panel: valida la compra y deja guardado el estado
+  // del formulario. No respeta formRecentlySent (lo pide una persona).
+  async function prepareManualForm(contactId, { ref: rawRef, email = '', contactName = '' } = {}) {
+    const flowId = deps.formFlowId?.(contactId);
+    if (!flowId) throw new ReturnsInputError('El formulario de cambios no está activo.');
+    const ref = normalizeOrderRef(rawRef);
+    if (!ref) throw new ReturnsInputError('Falta el número de pedido.');
+    const mail = String(email ?? '').trim();
+    let purchase;
+    try {
+      purchase = await deps.client.findPurchase({ ref, phone: String(contactId ?? ''), email: mail || undefined });
+    } catch (err) {
+      throw new ReturnsInputError(manualFormLookupMessage(err));
+    }
+    const data = buildFormData(purchase, { contactName });
+    if (!data) throw new ReturnsInputError('Ese pedido no tiene productos para cambiar o devolver en el formulario (o tiene más de 20 unidades): cargalo a mano.');
+    const now = deps.now?.() ?? new Date();
+    const token = newFormToken(ref, toMillis(now));
+    await deps.saveReturnForm(contactId, buildFormState(purchase, { ref, email: mail, token, now }));
+    return { flowId, token, data, ref, purchase };
+  }
+
   const runReturnsTool = async function runReturnsTool(name, input, ctx = {}) {
     if (name === 'buscar_compra_para_cambio') return findPurchaseTool(input ?? {}, ctx);
     if (name === 'registrar_cambio_devolucion') return registerTool(input ?? {}, ctx);
     return { error: `Herramienta desconocida: ${name}` };
   };
   runReturnsTool.attachEvidence = attachEvidence;
+  runReturnsTool.prepareManualForm = prepareManualForm;
   // Fotos del formulario: [{ mediaId }] → se suben a la solicitud (espera a terminar).
   runReturnsTool.uploadMedia = (contactId, requestId, picks) => uploadEvidenceFor(contactId, requestId, picks);
   return runReturnsTool;

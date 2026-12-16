@@ -357,6 +357,20 @@ export async function sendWhatsAppTemplate(to, templateName, language = 'es_AR',
   return data.messages?.[0]?.id ?? null;
 }
 
+// Plantilla ya armada (p. ej. con botón de formulario, returnsForm.js).
+export async function sendWhatsAppTemplateObject(to, template) {
+  if (!process.env.META_ACCESS_TOKEN || !process.env.META_PHONE_NUMBER_ID) {
+    console.log('[meta] sendWhatsAppTemplateObject skipped — tokens not configured');
+    return null;
+  }
+  const { data } = await axios.post(
+    `${META_API_URL}/${process.env.META_PHONE_NUMBER_ID}/messages`,
+    { messaging_product: 'whatsapp', recipient_type: 'individual', to, type: 'template', template },
+    { headers: { Authorization: `Bearer ${process.env.META_ACCESS_TOKEN}`, 'Content-Type': 'application/json' } }
+  );
+  return data.messages?.[0]?.id ?? null;
+}
+
 // Si es una imagen y supera el límite de WhatsApp, la re-comprime como JPEG
 // bajando resolución/calidad hasta entrar. No toca video/audio/documento.
 export async function ensureWhatsAppImageSize(buffer, mimeType) {
