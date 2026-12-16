@@ -90,7 +90,7 @@ test('ir al local: se detecta por motivo y no se registra', () => {
   assert.equal(isInPersonChoice({ motivo: 'falla', logistica_falla: 'retiro_domicilio', logistica: 'presencial' }), false);
   assert.equal(isInPersonChoice({ motivo: 'disconformidad', logistica: 'presencial' }), true);
   assert.equal(isInPersonChoice({ motivo: 'disconformidad', logistica: 'envio_cliente' }), false);
-  assert.match(inPersonMessage({ nombre: 'Malena Ducrey' }), /¡Perfecto, Malena! Acercate con el producto a San Isidro \(Las Lomas\) y Belgrano/);
+  assert.match(inPersonMessage({ nombre: 'Malena Ducrey' }), /¡Perfecto, Malena! Acercate con el producto a San Isidro \(Las Lomas\) o Belgrano/);
 });
 
 test('respuesta incompleta → error', () => {
