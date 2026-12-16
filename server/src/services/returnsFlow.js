@@ -149,7 +149,7 @@ export const REGISTER_RETURN_TOOL = {
           required: ['nombre', 'cantidad'],
         },
       },
-      reemplazo: { type: 'array', description: 'Si es cambio: lo que quiere a cambio', items: LINE_ITEM },
+      reemplazo: { type: 'array', description: 'Si es cambio: lo que quiere a cambio. Si es el mismo producto que devuelve (típico en una falla), copiá el nombre exacto como figura en la compra, así el reemplazo queda cargado solo.', items: LINE_ITEM },
       logistica: { type: 'string', enum: ['retiro_domicilio', 'envio_cliente', 'derivado_local'], description: 'Solo compras web' },
       direccion: { type: 'string', description: 'Dirección completa (obligatoria si logistica es "retiro_domicilio")' },
       zona: { type: 'string', enum: ['amba', 'interior'], description: 'AMBA o interior del país (por defecto amba)' },
