@@ -749,6 +749,7 @@ export default function Conversations() {
       .finally(() => setSearchParams({}, { replace: true }));
   }, [openId]);
 
+  const [returnsFormOpen, setReturnsFormOpen] = useState(false);
   const [showMobileProfile, setShowMobileProfile] = useState(false); // mobile-only: perfil como panel deslizable
   const [messages, setMessages] = useState([]);
   const [customer, setCustomer] = useState(null);
@@ -1582,6 +1583,9 @@ export default function Conversations() {
     };
   }, [selected?.id]);
 
+  // El formulario de cambio se cierra al cambiar de chat.
+  useEffect(() => { setReturnsFormOpen(false); }, [selected?.id]);
+
   const isHuman = selected?.humanMode;
   const currentStatus = selected?.status || 'bot';
   const isArchived = currentStatus === 'bot_archived' || currentStatus === 'resolved';
@@ -1866,6 +1870,17 @@ export default function Conversations() {
                       ))}
                     </select>
                   )}
+                  {seesBandejas(agent) && selected.channel === 'whatsapp' && (
+                    <button
+                      type="button"
+                      className={`${styles.iconBtn} ${returnsFormOpen ? styles.iconBtnOn : ''}`}
+                      onClick={() => setReturnsFormOpen(v => !v)}
+                      title="Mandar formulario de cambio / devolución"
+                      aria-pressed={returnsFormOpen}
+                    >
+                      📋
+                    </button>
+                  )}
                   {!isArchived && (
                     <button
                       type="button"
@@ -1959,6 +1974,15 @@ export default function Conversations() {
                 </div>
               )}
             </div>
+
+            {returnsFormOpen && seesBandejas(agent) && selected.channel === 'whatsapp' && (
+              <ReturnsFormSender
+                conv={selected}
+                orders={customer?.tnOrders ?? []}
+                onSent={() => loadMessages(selected.id)}
+                onClose={() => setReturnsFormOpen(false)}
+              />
+            )}
 
             {chatSearchOpen && (
               <div className={styles.chatSearchBar}>
@@ -2466,9 +2490,6 @@ export default function Conversations() {
             )}
           </div>
 
-          {seesBandejas(agent) && (
-            <ReturnsFormSender conv={selected} orders={customer?.tnOrders ?? []} onSent={() => loadMessages(selected.id)} />
-          )}
 
           {customer ? (
             <>
