@@ -680,8 +680,6 @@ function ConvItem({ conv, active, onClick, pill, nameMap = {}, critical = false 
   // Color de demora (SLA) de Alto: amarillo 15 min, naranja 30, rojo 60
   // (solo si espera a un agente).
   const slaBadgeColor = slaColor(getSlaWaitMs(conv));
-  const firstLabel = conv.labels?.[0];
-  const moreLabels = (conv.labels?.length ?? 0) - 1;
   // El badge del asignado se muestra si la píldora no lo nombra ya.
   const assigneeName = conv.assignedTo ? (nameMap[conv.assignedTo] ?? conv.assignedTo) : null;
   const showAgentBadge = !!assigneeName && !pill.text.includes(assigneeName);
@@ -724,11 +722,6 @@ function ConvItem({ conv, active, onClick, pill, nameMap = {}, critical = false 
         <div className={styles.itemWho}>
           <span className={`${styles.pill} ${styles[PILL_TONE_CLS[pill.tone]]}`}>{pill.text}</span>
           {showAgentBadge && <AgentBadge assignedTo={conv.assignedTo} nameMap={nameMap} />}
-          {firstLabel && (
-            <span className={`${styles.pill} ${styles.pillLabel}`} title={conv.labels.join(', ')}>
-              {firstLabel}{moreLabels > 0 ? ` +${moreLabels}` : ''}
-            </span>
-          )}
         </div>
       </div>
     </button>
@@ -1711,19 +1704,6 @@ export default function Conversations() {
                 )}
               </button>
             ))}
-            {allLabels.length > 0 && (
-              <select
-                className={`${styles.filterChip} ${styles.chipSelect} ${labelFilter ? styles.filterChipActive : ''}`}
-                value={labelFilter ?? ''}
-                onChange={e => setLabelFilter(e.target.value || null)}
-                title="Filtrar por etiqueta"
-              >
-                <option value="">Etiqueta ▾</option>
-                {allLabels.map(l => (
-                  <option key={l.id} value={l.name}>{l.name}</option>
-                ))}
-              </select>
-            )}
           </div>
           {filter === 'postventa' && (
             <div className={styles.chips} role="tablist" aria-label="Postventa">
@@ -1899,39 +1879,6 @@ export default function Conversations() {
                   <StatusChip status={currentStatus} />
                   {selected.assignedTo && <AgentBadge assignedTo={selected.assignedTo} nameMap={nameMap} />}
                 </span>
-                {(selected.labels ?? []).map(l => (
-                  <LabelChip key={l} label={l} labelMap={labelMap} onRemove={!isArchived ? removeLabel : null} />
-                ))}
-                {!isArchived && (
-                  <div className={styles.labelAddWrap}>
-                    <button
-                      className={styles.labelAddBtn}
-                      onClick={() => setLabelDropOpen(v => !v)}
-                      title="Agregar etiqueta"
-                    >
-                      + Etiqueta
-                    </button>
-                    {labelDropOpen && availableToAdd.length > 0 && (
-                      <div className={styles.labelDropdown}>
-                        {availableToAdd.map(l => (
-                          <button
-                            key={l.id}
-                            className={styles.labelDropItem}
-                            onClick={() => addLabel(l.name)}
-                          >
-                            <span className={styles.labelDropDot} style={{ background: l.color }} />
-                            {l.name}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    {labelDropOpen && availableToAdd.length === 0 && (
-                      <div className={styles.labelDropdown}>
-                        <span className={styles.labelDropEmpty}>Sin etiquetas disponibles</span>
-                      </div>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
 
@@ -2480,17 +2427,6 @@ export default function Conversations() {
               <span className={styles.profileHeroSince}>Cliente desde {formatMonthYear(customer.firstContactAt)}</span>
             )}
           </div>
-
-          {(selected.labels ?? []).length > 0 && (
-            <div className={styles.profileSection}>
-              <div className={styles.profileSectionTitle}>Etiquetas</div>
-              <div className={styles.profileLabels}>
-                {selected.labels.map(l => (
-                  <LabelChip key={l} label={l} labelMap={labelMap} onRemove={!isArchived ? removeLabel : null} />
-                ))}
-              </div>
-            </div>
-          )}
 
           {customer ? (
             <>
