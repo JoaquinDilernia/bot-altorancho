@@ -1,0 +1,185 @@
+{
+  "version": "7.1",
+  "screens": [
+    {
+      "id": "CAMBIO",
+      "title": "Cambio o devolución",
+      "data": {
+        "titulo": { "type": "string", "__example__": "Pedido #65999" },
+        "plazo": { "type": "string", "__example__": "Elegí el o los productos y contanos qué pasó." },
+        "productos": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "title": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          },
+          "__example__": [
+            { "id": "257572#1", "title": "Lámpara LED cúpula celeste", "description": "LAMPARA LED INALAMBRICA METAL FORMA CÚPULA CELESTE (IME067CL)" }
+          ]
+        },
+        "nombre": { "type": "string", "__example__": "Malena Ducrey" },
+        "direccion": { "type": "string", "__example__": "Olivares 212, Tigre" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          { "type": "TextSubheading", "text": "${data.titulo}" },
+          { "type": "TextBody", "text": "${data.plazo}" },
+          {
+            "type": "CheckboxGroup",
+            "name": "productos",
+            "label": "¿Qué producto(s)?",
+            "data-source": "${data.productos}",
+            "min-selected-items": 1,
+            "required": true
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "tipo",
+            "label": "¿Qué querés hacer?",
+            "required": true,
+            "data-source": [
+              { "id": "cambio", "title": "Cambiarlo" },
+              { "id": "devolucion", "title": "Devolverlo", "description": "Reintegro del dinero (solo compras web)" }
+            ]
+          },
+          {
+            "type": "RadioButtonsGroup",
+            "name": "motivo",
+            "label": "¿Por qué?",
+            "required": true,
+            "data-source": [
+              { "id": "falla", "title": "Vino fallado o con error", "description": "Roto, con defecto, otro producto o color" },
+              { "id": "disconformidad", "title": "No me convenció", "description": "No me gustó, no me quedó o me arrepentí" }
+            ]
+          },
+          {
+            "type": "TextArea",
+            "name": "detalle",
+            "label": "Contanos qué pasó",
+            "required": true,
+            "max-length": 600
+          },
+          {
+            "type": "Footer",
+            "label": "Siguiente",
+            "on-click-action": {
+              "name": "navigate",
+              "next": { "type": "screen", "name": "ENTREGA" },
+              "payload": {
+                "productos": "${form.productos}",
+                "tipo": "${form.tipo}",
+                "motivo": "${form.motivo}",
+                "detalle": "${form.detalle}",
+                "nombre": "${data.nombre}",
+                "direccion": "${data.direccion}"
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "ENTREGA",
+      "title": "Último paso",
+      "terminal": true,
+      "data": {
+        "productos": { "type": "array", "items": { "type": "string" }, "__example__": ["257572#1"] },
+        "tipo": { "type": "string", "__example__": "cambio" },
+        "motivo": { "type": "string", "__example__": "falla" },
+        "detalle": { "type": "string", "__example__": "No prende" },
+        "nombre": { "type": "string", "__example__": "Malena Ducrey" },
+        "direccion": { "type": "string", "__example__": "Olivares 212, Tigre" }
+      },
+      "layout": {
+        "type": "SingleColumnLayout",
+        "children": [
+          {
+            "type": "If",
+            "condition": "${data.tipo} == 'cambio'",
+            "then": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "reemplazo",
+                "label": "¿Qué querés a cambio?",
+                "required": true,
+                "data-source": [
+                  { "id": "mismo", "title": "El mismo producto" },
+                  { "id": "otro", "title": "Otro producto o color" }
+                ]
+              },
+              {
+                "type": "TextInput",
+                "name": "reemplazo_detalle",
+                "label": "Si es otro: cuál, color y cantidad",
+                "input-type": "text",
+                "required": false
+              }
+            ],
+            "else": [
+              { "type": "TextBody", "text": "Devolución: el reintegro se gestiona online una vez que recibimos el producto." }
+            ]
+          },
+          {
+            "type": "If",
+            "condition": "${data.motivo} == 'falla'",
+            "then": [
+              { "type": "TextBody", "text": "Como vino fallado, coordinamos el retiro en tu domicilio sin costo para vos." },
+              {
+                "type": "TextArea",
+                "name": "direccion",
+                "label": "Dirección para el retiro",
+                "helper-text": "Calle, número, piso/depto y localidad",
+                "init-value": "${data.direccion}",
+                "required": true,
+                "max-length": 300
+              }
+            ],
+            "else": [
+              {
+                "type": "RadioButtonsGroup",
+                "name": "logistica",
+                "label": "¿Cómo nos lo hacés llegar?",
+                "required": true,
+                "data-source": [
+                  { "id": "derivado_local", "title": "Lo llevo a un local", "description": "Cambios: San Isidro (Las Lomas) o Belgrano. Devoluciones: solo San Isidro." },
+                  { "id": "envio_cliente", "title": "Lo envío por correo", "description": "Solo cambios. A Domingo Savio 3011, Las Lomas de San Isidro, con el envío a tu cargo." }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "TextInput",
+            "name": "nombre",
+            "label": "Nombre y apellido",
+            "input-type": "text",
+            "init-value": "${data.nombre}",
+            "required": true
+          },
+          {
+            "type": "Footer",
+            "label": "Enviar solicitud",
+            "on-click-action": {
+              "name": "complete",
+              "payload": {
+                "productos": "${data.productos}",
+                "tipo": "${data.tipo}",
+                "motivo": "${data.motivo}",
+                "detalle": "${data.detalle}",
+                "reemplazo": "${form.reemplazo}",
+                "reemplazo_detalle": "${form.reemplazo_detalle}",
+                "direccion": "${form.direccion}",
+                "logistica": "${form.logistica}",
+                "nombre": "${form.nombre}"
+              }
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

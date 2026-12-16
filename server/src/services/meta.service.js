@@ -109,6 +109,49 @@ export async function sendWhatsAppInteractiveList(to, bodyText, buttonText, sect
   return data.messages?.[0]?.id ?? null;
 }
 
+// Mensaje con botón que abre un WhatsApp Flow (formulario), con datos para la
+// primera pantalla. Devuelve el wamid o null si no hay tokens. Con draft: true
+// manda la versión borrador (para probar antes de publicar).
+const INTERACTIVE_BODY_MAX = 1024;
+export async function sendWhatsAppFlow(to, bodyText, { flowId, flowToken, cta, screen, data, draft = false }) {
+  if (!process.env.META_ACCESS_TOKEN || !process.env.META_PHONE_NUMBER_ID) {
+    console.log('[meta] sendWhatsAppFlow skipped — tokens not configured');
+    return null;
+  }
+  const { data: res } = await postWithSafeRetry(
+    `${META_API_URL}/${process.env.META_PHONE_NUMBER_ID}/messages`,
+    {
+      messaging_product: 'whatsapp',
+      recipient_type: 'individual',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'flow',
+        body: { text: String(bodyText).slice(0, INTERACTIVE_BODY_MAX) },
+        action: {
+          name: 'flow',
+          parameters: {
+            flow_message_version: '3',
+            flow_id: flowId,
+            flow_token: flowToken,
+            flow_cta: cta,
+            flow_action: 'navigate',
+            flow_action_payload: { screen, ...(data && { data }) },
+            ...(draft && { mode: 'draft' }),
+          },
+        },
+      },
+    },
+    {
+      headers: {
+        Authorization: `Bearer ${process.env.META_ACCESS_TOKEN}`,
+        'Content-Type': 'application/json',
+      },
+    }
+  );
+  return res.messages?.[0]?.id ?? null;
+}
+
 // Returns WA message ID on success, null if tokens not configured
 export async function sendWhatsAppInteractiveButtons(to, bodyText, buttons) {
   if (!process.env.META_ACCESS_TOKEN || !process.env.META_PHONE_NUMBER_ID) {
@@ -547,6 +590,25 @@ export function parseWhatsAppMessage(webhookBody) {
     const msg = value.messages[0];
     const contactName = value.contacts?.[0]?.profile?.name ?? 'Cliente';
     const replyToWaMsgId = msg.context?.id ?? null;
+
+    // Respuesta de un WhatsApp Flow (formulario): los campos vienen en
+    // response_json como string (incluye flow_token).
+    if (msg.type === 'interactive' && msg.interactive?.type === 'nfm_reply') {
+      let flowResponse = {};
+      try { flowResponse = JSON.parse(msg.interactive.nfm_reply?.response_json ?? '{}') ?? {}; } catch { flowResponse = {}; }
+      return {
+        channel: 'whatsapp',
+        from: msg.from,
+        messageId: msg.id,
+        text: '',
+        type: 'flow_reply',
+        flowResponse,
+        mediaId: null,
+        timestamp: msg.timestamp,
+        contactName,
+        replyToWaMsgId,
+      };
+    }
 
     if (msg.type === 'interactive') {
       const reply = msg.interactive?.list_reply ?? msg.interactive?.button_reply;

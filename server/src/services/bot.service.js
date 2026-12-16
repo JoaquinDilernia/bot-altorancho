@@ -24,7 +24,7 @@ import { createCartLink } from './cart.js';
 import { withCartUtm } from './cartAttribution.js';
 import { recordBotCart } from './botCart.service.js';
 import { findOdooOrder, findOdooOrdersByContact, findOdooOrdersByName, formatOdooOrder, getStockBySku, formatStockInfo, findPosOrder, findPosOrdersByContact, formatPosOrder, LOCAL_STORES } from './odoo.service.js';
-import { sendWhatsAppMessage, sendInstagramMessage, downloadMediaAsBase64, sendWhatsAppInteractiveList, sendWhatsAppInteractiveButtons } from './meta.service.js';
+import { sendWhatsAppMessage, sendInstagramMessage, downloadMediaAsBase64, sendWhatsAppInteractiveList, sendWhatsAppInteractiveButtons, sendWhatsAppFlow } from './meta.service.js';
 import {
   getOrCreateCustomer,
   enrichCustomerFromTiendaNube,
@@ -47,6 +47,11 @@ import admin from 'firebase-admin';
 import { isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS, RETURNS_TOOL_NAMES, RETURNS_FLOW_START_MESSAGE } from './returnsFlow.js';
 import { createReturnsToolRunner } from './returnsTool.js';
 import * as posReturns from './posReturns.js';
+import {
+  returnsFormFlowId, RETURNS_FORM_SCREEN, RETURNS_FORM_CTA, RETURNS_FORM_START_MESSAGE, buildReturnsFormInstructions,
+  formResponseToToolInput, formSummaryForHistory, buildFormDoneMessage, FORM_ERROR_MESSAGE,
+  isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS,
+} from './returnsForm.js';
 
 // Captura números Odoo (S08121), TiendaNube (TN1999675391) y números puros.
 // El número puede venir con o sin "#" y en cualquier parte del mensaje — NO
@@ -304,8 +309,9 @@ async function handleMenuInteraction({ from, channel, interactiveId, conversatio
     // charla preguntando el canal en texto; lo que conteste lo sigue Claude
     // con las tools de cambios (returnsFlow.js).
     if (isReturnsFlowOn(from)) {
-      await appendMessage(from, { role: 'assistant', content: RETURNS_FLOW_START_MESSAGE });
-      await sendWhatsAppMessage(from, RETURNS_FLOW_START_MESSAGE)
+      const startMsg = returnsFormFlowId() ? RETURNS_FORM_START_MESSAGE : RETURNS_FLOW_START_MESSAGE;
+      await appendMessage(from, { role: 'assistant', content: startMsg });
+      await sendWhatsAppMessage(from, startMsg)
         .catch(err => console.error('[bot] Error enviando inicio del flujo de cambios:', err.message));
       return true;
     }
@@ -576,6 +582,13 @@ async function processIncomingMessageInternal(msg) {
     console.log(`[bot] Conversación ${from} reabierta automáticamente desde '${previousStatus}'`);
   }
 
+  // Respuesta del formulario de cambios (returnsForm.js): se registra sin
+  // pasar por Claude, aunque un agente haya tomado la charla.
+  if (type === 'flow_reply') {
+    await handleReturnsFormReply({ from, msg, conversation, contactName, messageId });
+    return;
+  }
+
   if (conversation.humanMode) {
     const SAVEABLE_MEDIA = { image: true, audio: true, video: true, document: true, sticker: true };
     if (SAVEABLE_MEDIA[type]) {
@@ -742,6 +755,13 @@ async function processIncomingMessageInternal(msg) {
     }
   }
 
+  // Fotos/videos de una falla recién registrada por el formulario: se suben
+  // solas a la solicitud y se confirma, sin pasar por Claude.
+  if (channel === 'whatsapp' && returnsFlowOn && (type === 'image' || videoSaved) && isAwaitingEvidence(conversation)) {
+    const handled = await handleFormEvidence(from, conversation);
+    if (handled) return;
+  }
+
   // Detect urgency keywords and flag (as urgent flag, not status change)
   const isUrgent = text && URGENCY_KEYWORDS.some(re => re.test(text));
   if (isUrgent && !conversation.urgent) {
@@ -789,9 +809,12 @@ async function processIncomingMessageInternal(msg) {
 
   console.log(`[bot] Llamando a Claude para ${from}`);
   let botReply;
+  // Lo que las tools dejan para después de la respuesta (ej: mandar el formulario de cambios).
+  const turn = {};
+  const formOn = returnsFlowOn && channel === 'whatsapp' && !!returnsFormFlowId();
   try {
     botReply = await generateBotResponse(text ?? '', history, {
-      extraInstructions: buildSimpliInstructions(simpliCtx) + (returnsFlowOn ? buildReturnsFlowInstructions() : ''),
+      extraInstructions: buildSimpliInstructions(simpliCtx) + (returnsFlowOn ? buildReturnsFlowInstructions() : '') + (formOn ? buildReturnsFormInstructions() : ''),
       ...(returnsFlowOn && { historyLimit: RETURNS_FLOW_HISTORY }),
       knowledgeBase,
       orderInfo: orderContext.orderInfo,
@@ -805,7 +828,7 @@ async function processIncomingMessageInternal(msg) {
       imageData,
       departments,
       tools: botToolsFor(from),
-      runTool: (name, input) => runBotTool(name, input, { contactId: from, channel }),
+      runTool: (name, input) => runBotTool(name, input, { contactId: from, channel, contactName, turn }),
       isReopened: isRecent && history.length > 0,
     });
   } catch (err) {
@@ -865,7 +888,8 @@ async function processIncomingMessageInternal(msg) {
     } else {
       try {
         console.log(`[bot] Enviando WPP a ${from}: ${cleanText.substring(0, 60)}`);
-        await sendWhatsAppMessage(from, cleanText);
+        if (turn.returnForm) await sendReturnsForm(from, cleanText, turn.returnForm);
+        else await sendWhatsAppMessage(from, cleanText);
         console.log(`[bot] WPP enviado OK a ${from}`);
       } catch (sendErr) {
         console.error(`[bot] ERROR enviando WPP a ${from}:`, sendErr.response?.data ?? sendErr.message);
@@ -1105,7 +1129,103 @@ const runReturnsTool = createReturnsToolRunner({
   addEvidenceIds: (contactId, ids) => getDb().collection(CONVERSATIONS).doc(contactId)
     .update({ webReturnEvidenceIds: admin.firestore.FieldValue.arrayUnion(...ids) }),
   downloadMedia: (mediaId) => downloadMetaMedia(mediaId),
+  formFlowId: (contactId) => (isReturnsFlowOn(contactId) ? returnsFormFlowId() : null),
+  saveReturnForm: (contactId, state) => getDb().collection(CONVERSATIONS).doc(contactId).update({ returnForm: state }),
 });
+
+// ---- Formulario de cambios (returnsForm.js) ----
+
+const FORM_DRAFT = () => process.env.META_RETURNS_FLOW_DRAFT === '1';
+
+// El texto de Claude sale como cuerpo del mensaje con el botón del formulario.
+// Si Meta lo rechaza, sale como texto y la charla sigue por chat.
+async function sendReturnsForm(to, bodyText, form) {
+  try {
+    await sendWhatsAppFlow(to, bodyText || '¡Encontré tu compra! Tocá el botón para cargar tu solicitud 👇', {
+      flowId: form.flowId, flowToken: form.token, cta: RETURNS_FORM_CTA, screen: RETURNS_FORM_SCREEN, data: form.data, draft: FORM_DRAFT(),
+    });
+    console.log(`[returns] ${to}: formulario de cambios enviado`);
+  } catch (err) {
+    console.error(`[returns] ${to}: no se pudo mandar el formulario:`, err.response?.data ?? err.message);
+    const fallback = `${bodyText ? `${bodyText}\n\n` : ''}Contame: ¿qué producto es, querés cambiarlo o devolverlo, y qué pasó?`;
+    await appendMessage(to, { role: 'assistant', content: fallback });
+    await sendWhatsAppMessage(to, fallback);
+  }
+}
+
+async function replyAndSave(to, text) {
+  await appendMessage(to, { role: 'assistant', content: text });
+  await sendWhatsAppMessage(to, text).catch(err => console.error(`[bot] Error enviando a ${to}:`, err.message));
+}
+
+async function handleReturnsFormReply({ from, msg, conversation, contactName, messageId }) {
+  const resp = msg.flowResponse ?? {};
+  const form = conversation.returnForm;
+  if (!form || !resp.flow_token || resp.flow_token !== form.token) {
+    console.warn(`[returns] ${from}: respuesta de formulario vencida o desconocida`);
+    await appendMessage(from, { role: 'user', content: '[Formulario de cambios completado (de una consulta anterior)]', contactName, messageId });
+    await replyAndSave(from, 'Ese formulario es de una consulta anterior. Si necesitás un cambio o devolución, pasame el número de pedido y te mando uno nuevo.');
+    return;
+  }
+  if (form.submittedAt) {
+    console.log(`[returns] ${from}: respuesta de formulario repetida, se ignora`);
+    return;
+  }
+  const ref = getDb().collection(CONVERSATIONS).doc(from);
+  await ref.update({ 'returnForm.submittedAt': new Date() });
+
+  let input;
+  try {
+    input = formResponseToToolInput(resp, form, { contactName });
+  } catch (err) {
+    input = null;
+    console.error(`[returns] ${from}: respuesta del formulario incompleta:`, err.message);
+  }
+  await appendMessage(from, { role: 'user', content: input ? formSummaryForHistory(input) : '[Formulario de cambios completado, con datos incompletos]', contactName, messageId });
+
+  const result = input
+    ? await runReturnsTool('registrar_cambio_devolucion', input, { contactId: from, channel: 'whatsapp' }).catch(err => ({ error: err.message }))
+    : { error: 'Formulario incompleto' };
+  if (result?.error || !result?.number) {
+    console.error(`[returns] ${from}: no se pudo registrar desde el formulario:`, result?.error);
+    await replyAndSave(from, FORM_ERROR_MESSAGE);
+    await dispatchConversation(from, {
+      status: 'escalated', humanMode: true, assignedTo: 'atencion',
+      escalationReason: 'cambio_devolucion', escalationDetail: `Formulario de cambios: ${result?.error ?? 'error'}`,
+      bandeja: 'postventa_recibio',
+    });
+    return;
+  }
+  await replyAndSave(from, buildFormDoneMessage({ number: result.number, input, duplicate: result.duplicate }));
+  if (input.motivo === 'falla') {
+    await ref.update({ 'returnForm.evidenceUntil': new Date(Date.now() + EVIDENCE_WINDOW_MS) }).catch(() => {});
+  }
+}
+
+// Una subida a la vez por charla (si manda varias fotos juntas) y un solo
+// "recibido" por tanda.
+const evidenceChains = new Map();
+const lastEvidenceAck = new Map();
+const EVIDENCE_ACK_GAP_MS = 2 * 60 * 1000;
+
+function handleFormEvidence(from, conversation) {
+  const prev = evidenceChains.get(from) ?? Promise.resolve();
+  const job = prev.catch(() => {}).then(async () => {
+    const uploaded = await runReturnsTool.attachEvidence(from).catch(err => {
+      console.error(`[returns] ${from}: error subiendo evidencia:`, err.message);
+      return [];
+    });
+    if (!uploaded.length) return false;
+    const last = lastEvidenceAck.get(from) ?? 0;
+    if (Date.now() - last > EVIDENCE_ACK_GAP_MS) {
+      lastEvidenceAck.set(from, Date.now());
+      await replyAndSave(from, evidenceAckMessage(conversation.webReturnNumber));
+    }
+    return true;
+  });
+  evidenceChains.set(from, job);
+  return job;
+}
 
 // WhatsApp manda el mediaId; Instagram, una URL directa. null si no se pudo
 // transcribir o el audio vino vacío (el llamador cae al aviso de antes).
@@ -1152,10 +1272,10 @@ async function runStoreStockTool(input) {
   return { resultado: web ? `${store}\n\n${web}` : store };
 }
 
-export async function runBotTool(name, input, { contactId = null, channel = 'whatsapp' } = {}) {
+export async function runBotTool(name, input, { contactId = null, channel = 'whatsapp', contactName = '', turn = null } = {}) {
   if (RETURNS_TOOL_NAMES.has(name)) {
     if (!isReturnsFlowOn(contactId)) return { error: `Herramienta desconocida: ${name}` };
-    return runReturnsTool(name, input, { contactId, channel });
+    return runReturnsTool(name, input, { contactId, channel, contactName, turn });
   }
   if (name === 'armar_carrito') return buildAndRecordCart(input?.productos, contactId);
   if (name === 'consultar_stock_locales') return runStoreStockTool(input);

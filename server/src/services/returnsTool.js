@@ -16,6 +16,7 @@ import {
   MAX_EVIDENCE_BYTES,
   toMillis,
 } from './returnsFlow.js';
+import { buildFormData, buildFormState, newFormToken, formSentToolResult } from './returnsForm.js';
 
 // Identifica "la misma solicitud" dentro de una charla: web + pedido, o local.
 export function returnKey(input = {}) {
@@ -57,6 +58,8 @@ function purchaseLookupError(err) {
  *  - saveReturnRef(contactId, { webReturnId, webReturnNumber })
  *  - addEvidenceIds(contactId, mediaIds[])
  *  - downloadMedia(mediaId) → { buffer, mimeType }
+ *  - formFlowId(contactId) → id del formulario de WhatsApp, o null (sin formulario)
+ *  - saveReturnForm(contactId, state) → guarda lo que hace falta para leer la respuesta
  *  - waitForEvidence: true → espera la subida (tests); si no, corre en segundo plano
  *  - log: { info, error }
  */
@@ -91,12 +94,29 @@ export function createReturnsToolRunner(deps) {
     return uploaded;
   }
 
-  async function findPurchaseTool(input, { contactId, channel }) {
+  async function findPurchaseTool(input, ctx = {}) {
+    const { contactId, channel } = ctx;
     const ref = normalizeOrderRef(input?.numero_pedido);
     if (!ref) return { error: 'Falta el número de pedido.' };
     const phone = channel === 'whatsapp' ? String(contactId ?? '') : '';
     try {
       const purchase = await deps.client.findPurchase({ ref, phone, email: input?.email });
+      // Con formulario configurado (solo WhatsApp): en vez de seguir
+      // preguntando, el texto de Claude sale con un botón que abre el
+      // formulario cargado con los productos de esta compra.
+      const flowId = channel === 'whatsapp' ? deps.formFlowId?.(contactId) : null;
+      const data = flowId ? buildFormData(purchase, { contactName: ctx?.contactName }) : null;
+      if (flowId && data && ctx?.turn) {
+        const token = newFormToken(ref, toMillis(deps.now?.() ?? new Date()));
+        const state = buildFormState(purchase, { ref, email: input?.email, token, now: deps.now?.() ?? new Date() });
+        try {
+          await deps.saveReturnForm(contactId, state);
+          ctx.turn.returnForm = { flowId, token, data };
+          return formSentToolResult(purchase);
+        } catch (err) {
+          log.error(`[returns] ${contactId}: no se pudo preparar el formulario, sigue por chat:`, err?.message ?? err);
+        }
+      }
       return { resultado: formatPurchaseForClaude(purchase) };
     } catch (err) {
       return purchaseLookupError(err);
@@ -166,12 +186,22 @@ export function createReturnsToolRunner(deps) {
         else job.catch(() => {});
       }
     }
-    return buildRegistrationResult({ number, duplicate: !!created?.duplicate, evidenceCount: picks.length });
+    return { ...buildRegistrationResult({ number, duplicate: !!created?.duplicate, evidenceCount: picks.length }), number, duplicate: !!created?.duplicate };
   }
 
-  return async function runReturnsTool(name, input, ctx = {}) {
+  // Sube a la solicitud ya registrada las fotos/videos nuevos de la charla.
+  async function attachEvidence(contactId) {
+    const conv = await readConversation(contactId);
+    if (!conv.webReturnId) return [];
+    const picks = pickEvidenceMessages(conv.messages, { cycleStartedAt: conv.cycleStartedAt, alreadyUploaded: conv.webReturnEvidenceIds });
+    return picks.length ? uploadEvidenceFor(contactId, conv.webReturnId, picks) : [];
+  }
+
+  const runReturnsTool = async function runReturnsTool(name, input, ctx = {}) {
     if (name === 'buscar_compra_para_cambio') return findPurchaseTool(input ?? {}, ctx);
     if (name === 'registrar_cambio_devolucion') return registerTool(input ?? {}, ctx);
     return { error: `Herramienta desconocida: ${name}` };
   };
+  runReturnsTool.attachEvidence = attachEvidence;
+  return runReturnsTool;
 }

@@ -1,0 +1,214 @@
+// Formulario de WhatsApp (Flow) para cambios y devoluciones de compras WEB.
+// Ahorra mensajes: el bot valida el pedido en el chat (buscar_compra_para_cambio)
+// y en vez de seguir preguntando de a una cosa, manda un formulario ya cargado
+// con los productos de esa compra. La respuesta se registra sin pasar por
+// Claude, con la misma tool registrar_cambio_devolucion (returnsTool.js).
+//
+// Todo lo de acá es puro (sin Firestore, Meta ni red) para poder testearlo.
+// El JSON del formulario está en src/data/cambios-flow.json y se sube con
+// scripts/crear-flow-cambios.mjs. Sin META_RETURNS_FLOW_ID el bot sigue con
+// el flujo conversacional de siempre.
+
+import { ReturnsInputError, CUSTOMER_SHIPPING_ADDRESS, CHANGE_LOCALS } from './returnsFlow.js';
+
+export const RETURNS_FORM_SCREEN = 'CAMBIO';
+export const RETURNS_FORM_CTA = 'Completar solicitud';
+// Tope de opciones de un CheckboxGroup de WhatsApp Flows.
+export const MAX_FORM_OPTIONS = 20;
+const TITLE_MAX = 30;
+// Después de registrar una falla por el formulario, las fotos/videos que mande
+// en este lapso se suben solas a la solicitud (sin pasar por Claude).
+export const EVIDENCE_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+const str = (v) => (v == null ? '' : String(v).trim());
+
+export function returnsFormFlowId(env = process.env) {
+  return str(env?.META_RETURNS_FLOW_ID) || null;
+}
+
+function shortTitle(name) {
+  const n = str(name) || 'Producto';
+  return n.length <= TITLE_MAX ? n : `${n.slice(0, TITLE_MAX - 1).trimEnd()}…`;
+}
+
+// Una opción por unidad: si compró 3 sillas y devuelve 1, marca una sola.
+// null si no hay nada para devolver o no entra en el formulario (el bot sigue
+// con el flujo conversacional).
+export function buildFormOptions(returnable = []) {
+  const options = [];
+  for (const l of returnable ?? []) {
+    const available = Math.max(0, Math.floor(Number(l?.available) || 0));
+    if (!available || l?.purchaseLineId == null) continue;
+    for (let n = 1; n <= available; n++) {
+      const unit = available > 1 ? ` · unidad ${n} de ${available}` : '';
+      options.push({
+        id: `${l.purchaseLineId}#${n}`,
+        title: shortTitle(l.name),
+        description: `${str(l.name)}${l.sku ? ` (${l.sku})` : ''}${unit}`.slice(0, 300),
+      });
+    }
+  }
+  if (!options.length || options.length > MAX_FORM_OPTIONS) return null;
+  return options;
+}
+
+// Datos con los que se abre el formulario (flow_action_payload.data).
+export function buildFormData(purchase = {}, { contactName = '' } = {}) {
+  const productos = buildFormOptions(purchase.returnable);
+  if (!productos) return null;
+  return {
+    titulo: `Pedido #${str(purchase.ref)}`,
+    plazo: purchase.late
+      ? 'Tu compra está fuera del plazo de 30 días hábiles: la registramos igual y el equipo la evalúa.'
+      : 'Elegí el o los productos y contanos qué pasó.',
+    productos,
+    nombre: str(purchase.customerName) || str(contactName),
+    direccion: str(purchase.address),
+  };
+}
+
+// Lo que se guarda en la charla al mandar el formulario, para poder armar la
+// solicitud cuando vuelve la respuesta.
+export function buildFormState(purchase = {}, { ref, email = '', token, now = new Date() } = {}) {
+  const lines = {};
+  for (const l of purchase.returnable ?? []) {
+    if (l?.purchaseLineId == null) continue;
+    lines[String(l.purchaseLineId)] = { name: str(l.name), available: Number(l.available) || 0 };
+  }
+  return { token, ref: str(ref), email: str(email), lines, sentAt: now, nombre: str(purchase.customerName) };
+}
+
+export function newFormToken(ref, now = Date.now()) {
+  return `cambio:${str(ref)}:${now}`;
+}
+
+// "123#1", "123#2", "456#1" → [{ purchaseLineId: '123', cantidad: 2 }, …]
+export function groupSelected(selected = [], lines = {}) {
+  const counts = new Map();
+  for (const raw of Array.isArray(selected) ? selected : [selected]) {
+    const id = str(raw).split('#')[0];
+    if (!id || !lines[id]) continue;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return [...counts].map(([purchaseLineId, n]) => ({
+    purchaseLineId,
+    nombre: lines[purchaseLineId].name,
+    cantidad: Math.min(n, lines[purchaseLineId].available || n),
+  }));
+}
+
+// Respuesta del formulario → input de registrar_cambio_devolucion.
+export function formResponseToToolInput(response = {}, form = {}, { contactName = '' } = {}) {
+  const r = response ?? {};
+  const tipo = str(r.tipo);
+  const motivo = str(r.motivo);
+  if (!['cambio', 'devolucion'].includes(tipo)) throw new ReturnsInputError('El formulario no trajo si es cambio o devolución.');
+  if (!['falla', 'disconformidad'].includes(motivo)) throw new ReturnsInputError('El formulario no trajo el motivo.');
+  const productos = groupSelected(r.productos, form.lines ?? {});
+  if (!productos.length) throw new ReturnsInputError('El formulario no trajo productos de la compra.');
+  const detalle = str(r.detalle) || (motivo === 'falla' ? 'Falla (sin detalle)' : 'Disconformidad (sin detalle)');
+
+  let logistica;
+  if (motivo === 'falla') logistica = 'retiro_domicilio';
+  else if (tipo === 'devolucion') logistica = 'derivado_local';
+  else logistica = ['derivado_local', 'envio_cliente'].includes(str(r.logistica)) ? str(r.logistica) : 'derivado_local';
+
+  let reemplazo = [];
+  let notas = '';
+  if (tipo === 'cambio') {
+    if (str(r.reemplazo) === 'otro') {
+      const quiere = str(r.reemplazo_detalle);
+      reemplazo = [{ nombre: quiere || 'Otro producto (a definir con el cliente)', cantidad: 1 }];
+      if (!quiere) notas = 'Pidió otro producto pero no dijo cuál: hay que preguntarle.';
+    } else {
+      // El mismo producto: nombre exacto de la compra → el backend lo carga solo.
+      reemplazo = productos.map(p => ({ nombre: p.nombre, cantidad: p.cantidad }));
+    }
+  }
+
+  return {
+    canal_compra: 'web',
+    numero_pedido: form.ref,
+    ...(form.email && { email: form.email }),
+    tipo,
+    motivo,
+    detalle_motivo: detalle,
+    productos: productos.map(p => ({ ...p, motivo: detalle })),
+    reemplazo,
+    logistica,
+    direccion: str(r.direccion),
+    nombre_cliente: str(r.nombre) || str(form.nombre) || str(contactName) || 'Cliente',
+    ...(notas && { notas }),
+  };
+}
+
+export function formSummaryForHistory(input = {}) {
+  const prods = (input.productos ?? []).map(p => `${p.nombre} x${p.cantidad}`).join(', ');
+  const parts = [
+    `[Formulario de cambios completado] Pedido #${input.numero_pedido}`,
+    `${input.tipo === 'cambio' ? 'Cambio' : 'Devolución'} por ${input.motivo === 'falla' ? 'falla' : 'disconformidad'}: ${input.detalle_motivo}`,
+    `Productos: ${prods}`,
+  ];
+  if (input.tipo === 'cambio') parts.push(`Quiere a cambio: ${(input.reemplazo ?? []).map(r => r.nombre).join(', ')}`);
+  if (input.direccion) parts.push(`Dirección: ${input.direccion}`);
+  parts.push(`Entrega: ${input.logistica}`);
+  return parts.join(' · ');
+}
+
+export function buildFormDoneMessage({ number, input = {}, duplicate = false } = {}) {
+  const n = str(number);
+  const first = str(input.nombre_cliente).split(/\s+/)[0];
+  const hi = first && first !== 'Cliente' ? `¡Listo, ${first}!` : '¡Listo!';
+  const head = duplicate
+    ? `${hi} Ya tenías una solicitud abierta para este pedido: *${n}*.`
+    : `${hi} Tu solicitud *${n}* quedó registrada.`;
+  let how = '';
+  if (input.motivo === 'falla') {
+    how = '\n\n📸 Mandanos por acá fotos o un video donde se vea el problema, así lo sumamos a tu solicitud.';
+  } else if (input.logistica === 'envio_cliente') {
+    how = `\n\nCuando el equipo la apruebe, lo enviás a ${CUSTOMER_SHIPPING_ADDRESS} (el envío queda a tu cargo).`;
+  } else if (input.tipo === 'devolucion') {
+    how = `\n\nCuando el equipo la apruebe, lo entregás en el local de ${CUSTOMER_SHIPPING_ADDRESS}. El reintegro se gestiona después, online.`;
+  } else {
+    how = `\n\nCuando el equipo la apruebe, lo podés llevar a ${CHANGE_LOCALS}.`;
+  }
+  return `${head}${how}\n\nEl equipo la revisa y te escribe por acá.`;
+}
+
+export const FORM_ERROR_MESSAGE = 'Perdón, no pude registrar tu solicitud con el formulario. Ya le paso tu caso a una persona del equipo para que lo cargue y te escriba por acá. 🙏';
+
+// ¿La foto/video que llega es evidencia de una falla recién registrada por el formulario?
+export function isAwaitingEvidence(conv = {}, now = Date.now()) {
+  const at = conv?.returnForm?.evidenceUntil;
+  const until = at?.toMillis ? at.toMillis() : (at?._seconds != null ? at._seconds * 1000 : (at ? new Date(at).getTime() : 0));
+  return !!conv?.webReturnId && Number.isFinite(until) && until > now;
+}
+
+export function evidenceAckMessage(number) {
+  return `¡Recibido! 📎 Lo sumamos a tu solicitud *${str(number)}*. Si tenés más fotos o videos, mandalos por acá.`;
+}
+
+// Resultado para Claude cuando la compra se validó y se va a mandar el formulario.
+export function formSentToolResult(purchase = {}) {
+  return {
+    resultado: [
+      `Compra web #${str(purchase.ref)} validada${purchase.customerName ? ` (a nombre de ${purchase.customerName})` : ''}.`,
+      purchase.late ? 'Está FUERA del plazo de 30 días hábiles: se registra igual y lo evalúa el equipo.' : '',
+      `Se le manda AHORA un formulario de WhatsApp con un botón "${RETURNS_FORM_CTA}" para elegir los productos, si es cambio o devolución, el motivo y la entrega.`,
+      'Tu respuesta va como texto de ese formulario: escribí UN mensaje corto (1 o 2 líneas) diciéndole que toque el botón para cargar su solicitud. No le pidas ningún otro dato ni hagas preguntas.',
+    ].filter(Boolean).join(' '),
+  };
+}
+
+// Primer mensaje al elegir "Cambios y devoluciones" en el menú, con formulario:
+// va directo al número de pedido (de ahí sale el formulario cargado).
+export const RETURNS_FORM_START_MESSAGE = '¡Dale, te ayudo con tu cambio o devolución! Si compraste por la web, pasame el número de pedido (está en el mail de confirmación de la compra). Si fue en uno de nuestros locales, contame en cuál.';
+
+export function buildReturnsFormInstructions() {
+  return `
+
+--- FORMULARIO DE CAMBIOS (compras WEB) ---
+Para compras web hay un formulario de WhatsApp que junta todo de una vez. Apenas tengas el número de pedido, usá buscar_compra_para_cambio: NO preguntes antes si es cambio o devolución, el motivo, los productos ni la dirección. Si el resultado dice que se manda el formulario, hacé solo lo que indica (un mensaje corto invitando a tocar el botón).
+Cuando el cliente completa el formulario la solicitud se registra sola y le llega el número: no la registres vos de nuevo. Si en vez de completarlo te escribe los datos o tiene un problema con el formulario, seguí por el chat con el paso a paso de arriba.
+Compras en local: igual que siempre, por el chat.`;
+}

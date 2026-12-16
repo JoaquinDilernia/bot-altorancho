@@ -1,0 +1,156 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import {
+  buildFormOptions, buildFormData, buildFormState, groupSelected, formResponseToToolInput,
+  buildFormDoneMessage, isAwaitingEvidence, returnsFormFlowId, formSummaryForHistory, MAX_FORM_OPTIONS,
+} from './returnsForm.js';
+import { buildWebReturnBody, matchPurchaseLines } from './returnsFlow.js';
+import { createReturnsToolRunner } from './returnsTool.js';
+
+const PURCHASE = {
+  ref: '65999', date: '2026-12-14', late: false, customerName: 'Malena Ducrey', address: 'Olivares 212, Tigre',
+  returnable: [
+    { purchaseLineId: 257572, sku: 'IME067CL', name: 'LAMPARA LED INALAMBRICA METAL FORMA CÚPULA CELESTE', available: 1, unitValue: 39990 },
+    { purchaseLineId: 300, sku: 'SIL', name: 'Silla Tube', available: 3, unitValue: 100 },
+  ],
+};
+
+test('opciones: una por unidad, título corto y nombre completo en la descripción', () => {
+  const o = buildFormOptions(PURCHASE.returnable);
+  assert.equal(o.length, 4);
+  assert.equal(o[0].id, '257572#1');
+  assert.ok(o[0].title.length <= 30);
+  assert.match(o[0].description, /LAMPARA LED INALAMBRICA METAL FORMA CÚPULA CELESTE \(IME067CL\)/);
+  assert.equal(o[3].id, '300#3');
+  assert.match(o[3].description, /unidad 3 de 3/);
+});
+
+test('opciones: sin nada para devolver o demasiadas → null (sigue por chat)', () => {
+  assert.equal(buildFormOptions([]), null);
+  assert.equal(buildFormOptions([{ purchaseLineId: 1, name: 'X', available: 0 }]), null);
+  assert.equal(buildFormOptions([{ purchaseLineId: 1, name: 'X', available: MAX_FORM_OPTIONS + 1 }]), null);
+});
+
+test('datos del formulario: pedido, nombre y dirección de la compra; aviso de fuera de plazo', () => {
+  const d = buildFormData(PURCHASE, { contactName: 'Male' });
+  assert.equal(d.titulo, 'Pedido #65999');
+  assert.equal(d.nombre, 'Malena Ducrey');
+  assert.equal(d.direccion, 'Olivares 212, Tigre');
+  assert.match(buildFormData({ ...PURCHASE, late: true }).plazo, /fuera del plazo/);
+  assert.equal(buildFormData({ ...PURCHASE, customerName: '' }, { contactName: 'Male' }).nombre, 'Male');
+});
+
+const FORM = buildFormState(PURCHASE, { ref: '65999', email: 'm@x.com', token: 't1' });
+
+test('agrupa las unidades marcadas por línea de compra', () => {
+  assert.deepEqual(groupSelected(['300#1', '300#3', '257572#1', 'xx#1'], FORM.lines), [
+    { purchaseLineId: '300', nombre: 'Silla Tube', cantidad: 2 },
+    { purchaseLineId: '257572', nombre: 'LAMPARA LED INALAMBRICA METAL FORMA CÚPULA CELESTE', cantidad: 1 },
+  ]);
+});
+
+test('falla + mismo producto → retiro a domicilio y reemplazo con el nombre exacto', () => {
+  const input = formResponseToToolInput({
+    productos: ['257572#1'], tipo: 'cambio', motivo: 'falla', detalle: 'No prende',
+    reemplazo: 'mismo', direccion: 'Olivares 212 depto 421, Tigre', nombre: 'Malena Ducrey', logistica: 'envio_cliente',
+  }, FORM);
+  assert.equal(input.logistica, 'retiro_domicilio');
+  assert.equal(input.email, 'm@x.com');
+  assert.deepEqual(input.reemplazo, [{ nombre: 'LAMPARA LED INALAMBRICA METAL FORMA CÚPULA CELESTE', cantidad: 1 }]);
+  // y el cuerpo para el backend se arma igual que con la tool de Claude
+  const productos = matchPurchaseLines(input.productos, PURCHASE.returnable);
+  const body = buildWebReturnBody({ ...input, productos }, { contactId: '5491164212370' });
+  assert.equal(body.tnNumber, '65999');
+  assert.equal(body.logistics.payer, 'altorancho');
+  assert.equal(body.customer.address, 'Olivares 212 depto 421, Tigre');
+  assert.equal(body.priority, 'alta');
+  assert.match(formSummaryForHistory(input), /Pedido #65999/);
+});
+
+test('disconformidad: devolución va al local; cambio respeta lo elegido; otro producto sin detalle deja nota', () => {
+  const dev = formResponseToToolInput({ productos: ['300#1'], tipo: 'devolucion', motivo: 'disconformidad', detalle: 'No me gustó', logistica: 'envio_cliente', nombre: 'Ana' }, FORM);
+  assert.equal(dev.logistica, 'derivado_local');
+  assert.deepEqual(dev.reemplazo, []);
+  const cam = formResponseToToolInput({ productos: ['300#1'], tipo: 'cambio', motivo: 'disconformidad', detalle: 'Color', logistica: 'envio_cliente', reemplazo: 'otro', reemplazo_detalle: 'Silla Tube negra x1', nombre: 'Ana' }, FORM);
+  assert.equal(cam.logistica, 'envio_cliente');
+  assert.deepEqual(cam.reemplazo, [{ nombre: 'Silla Tube negra x1', cantidad: 1 }]);
+  const otro = formResponseToToolInput({ productos: ['300#1'], tipo: 'cambio', motivo: 'disconformidad', detalle: 'x', reemplazo: 'otro', nombre: 'Ana' }, FORM);
+  assert.match(otro.notas, /no dijo cuál/);
+  assert.equal(otro.logistica, 'derivado_local');
+});
+
+test('respuesta incompleta → error', () => {
+  assert.throws(() => formResponseToToolInput({ productos: [], tipo: 'cambio', motivo: 'falla' }, FORM), /productos/);
+  assert.throws(() => formResponseToToolInput({ productos: ['300#1'], tipo: 'x', motivo: 'falla' }, FORM), /cambio o devolución/);
+});
+
+test('mensaje final: número, y pide fotos solo si es falla', () => {
+  const falla = buildFormDoneMessage({ number: 'CW-000002', input: { nombre_cliente: 'Malena Ducrey', motivo: 'falla' } });
+  assert.match(falla, /¡Listo, Malena! Tu solicitud \*CW-000002\* quedó registrada/);
+  assert.match(falla, /fotos o un video/);
+  const envio = buildFormDoneMessage({ number: 'CW-3', input: { motivo: 'disconformidad', tipo: 'cambio', logistica: 'envio_cliente' } });
+  assert.doesNotMatch(envio, /fotos/);
+  assert.match(envio, /Domingo Savio/);
+});
+
+test('espera de evidencia: solo con solicitud y dentro del plazo', () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  assert.equal(isAwaitingEvidence({ webReturnId: 'r', returnForm: { evidenceUntil: new Date(now + 1000) } }, now), true);
+  assert.equal(isAwaitingEvidence({ webReturnId: 'r', returnForm: { evidenceUntil: new Date(now - 1000) } }, now), false);
+  assert.equal(isAwaitingEvidence({ returnForm: { evidenceUntil: new Date(now + 1000) } }, now), false);
+  assert.equal(isAwaitingEvidence({ webReturnId: 'r', returnForm: { evidenceUntil: { _seconds: now / 1000 + 60 } } }, now), true);
+});
+
+test('flag del formulario', () => {
+  assert.equal(returnsFormFlowId({}), null);
+  assert.equal(returnsFormFlowId({ META_RETURNS_FLOW_ID: ' 123 ' }), '123');
+});
+
+test('el JSON del formulario parsea y sus pantallas coinciden con el código', () => {
+  const flow = JSON.parse(readFileSync(new URL('../data/cambios-flow.json', import.meta.url), 'utf8'));
+  assert.deepEqual(flow.screens.map(s => s.id), ['CAMBIO', 'ENTREGA']);
+});
+
+// ---- runner: buscar compra con formulario ----
+
+function runner({ flowId = 'F1', saveFail = false } = {}) {
+  const saved = [];
+  const run = createReturnsToolRunner({
+    client: { findPurchase: async () => PURCHASE },
+    getConversation: async () => ({}),
+    saveReturnRef: async () => {},
+    addEvidenceIds: async () => {},
+    downloadMedia: async () => ({}),
+    formFlowId: () => flowId,
+    saveReturnForm: async (id, state) => { if (saveFail) throw new Error('x'); saved.push({ id, state }); },
+    now: () => new Date('2026-12-16T12:00:00Z'),
+    log: { info: () => {}, error: () => {} },
+  });
+  return { run, saved };
+}
+
+test('buscar compra con formulario: deja el formulario para después de la respuesta', async () => {
+  const { run, saved } = runner();
+  const turn = {};
+  const out = await run('buscar_compra_para_cambio', { numero_pedido: '65999', email: 'm@x.com' }, { contactId: '549', channel: 'whatsapp', turn });
+  assert.match(out.resultado, /formulario/);
+  assert.equal(turn.returnForm.flowId, 'F1');
+  assert.equal(turn.returnForm.data.productos.length, 4);
+  assert.equal(saved[0].state.token, turn.returnForm.token);
+  assert.equal(saved[0].state.email, 'm@x.com');
+});
+
+test('buscar compra sin formulario, por Instagram o si falla guardar: sigue por chat', async () => {
+  for (const [opts, ctx] of [
+    [{ flowId: null }, { channel: 'whatsapp' }],
+    [{}, { channel: 'instagram' }],
+    [{ saveFail: true }, { channel: 'whatsapp' }],
+  ]) {
+    const { run } = runner(opts);
+    const turn = {};
+    const out = await run('buscar_compra_para_cambio', { numero_pedido: '65999' }, { contactId: '549', turn, ...ctx });
+    assert.match(out.resultado, /purchaseLineId 257572/);
+    assert.equal(turn.returnForm, undefined);
+  }
+});
