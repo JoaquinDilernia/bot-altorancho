@@ -290,6 +290,8 @@ function StatsBody({ data, botName, animate, qs }) {
       </section>
 
       <BotCartStats key={`carts-${qs}`} periodQs={qs} />
+
+      <ReturnsStats key={`returns-${qs}`} periodQs={qs} />
     </div>
   );
 }
@@ -816,6 +818,197 @@ function BotCartStats({ periodQs }) {
           {data.carts.length > 10 && (
             <button type="button" className={styles.labelMore} onClick={() => setShowAll(v => !v)}>
               {showAll ? 'Ver menos' : `Ver los ${data.carts.length}`}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+// ---------------------------------------------- cambios y devoluciones ----
+const RETURN_STATUS = {
+  pendiente_aprobacion: { label: 'Por aprobar', color: 'var(--color-status-urgent)' },
+  aprobada:             { label: 'Aprobada', color: 'var(--brand)' },
+  recibida:             { label: 'Recibida', color: 'var(--color-status-resolved)' },
+  reintegro_pendiente:  { label: 'Reintegro pendiente', color: 'var(--color-status-urgent)' },
+  reintegrada:          { label: 'Reintegrada', color: 'var(--color-status-resolved)' },
+  cerrada:              { label: 'Cerrada', color: 'var(--color-status-resolved)' },
+  rechazada:            { label: 'Rechazada', color: '#999' },
+  derivada_local:       { label: 'Derivada al local', color: '#999' },
+};
+const KIND_LABEL = { cambio: 'Cambio', devolucion: 'Devolución' };
+const REASON_LABEL = { falla: 'Falla', disconformidad: 'Disconformidad' };
+const SOURCE_LABEL = { whatsapp: 'WhatsApp', instagram: 'Instagram', otro: 'Otro' };
+const ZONE_LABEL = { amba: 'AMBA', interior: 'Interior' };
+
+function fmtHours(h) {
+  if (h == null) return '—';
+  if (h < 24) return `${Math.round(h)} h`;
+  return `${Math.round((h / 24) * 10) / 10} días`;
+}
+
+function Breakdown({ title, entries, labels }) {
+  const total = entries.reduce((n, [, v]) => n + v, 0);
+  const max = Math.max(...entries.map(([, v]) => v), 1);
+  return (
+    <div>
+      <h3 className={styles.cardTitle} style={{ fontSize: 13, margin: '4px 0 8px' }}>{title}</h3>
+      {entries.length === 0 ? <p className={styles.empty}>—</p> : entries.map(([k, v], i) => (
+        <div key={k} className={styles.hb}>
+          <div className={styles.hbName}><span>{labels[k] ?? k}</span><small>{pct(v, total)}%</small></div>
+          <div className={styles.hbTrack}>
+            <i className={styles.hbFill} style={{ width: `${(v / max) * 100}%`, background: `color-mix(in srgb, var(--brand) ${Math.max(100 - i * 25, 30)}%, white)` }} />
+          </div>
+          <b>{v}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ReturnsStats({ periodQs }) {
+  const navigate = useNavigate();
+  const [data, setData] = useState(null);
+  const [error, setError] = useState(null);
+  const [showAll, setShowAll] = useState(false);
+
+  useEffect(() => {
+    authFetch(BASE_URL + `/api/stats/returns?${periodQs}`)
+      .then(r => { if (!r.ok) throw new Error(`Error ${r.status}`); return r.json(); })
+      .then(setData)
+      .catch(err => setError(err.message));
+  }, [periodQs]);
+
+  if (error) {
+    return (
+      <section className={styles.card}>
+        <h2 className={styles.cardTitle}>Cambios y devoluciones</h2>
+        <p className={styles.empty}>No se pudieron cargar ({error}).</p>
+      </section>
+    );
+  }
+  if (!data) return null;
+
+  const c = data.counts;
+  const p = data.pending;
+  const old = (x) => (x.oldestDays != null && x.count > 0 ? `la más vieja hace ${x.oldestDays} día${x.oldestDays === 1 ? '' : 's'}` : 'ninguna');
+  const tiles = [
+    { key: 'total', label: 'Solicitudes', text: c.total, sub: `${c.cambio} cambios · ${c.devolucion} devoluciones` },
+    { key: 'falla', label: 'Por falla', text: c.falla, sub: `${pct(c.falla, c.total)}% · ${c.disconformidad} por disconformidad` },
+    { key: 'rej', label: 'Rechazadas', text: c.rechazada, sub: c.derivada_local ? `${c.derivada_local} derivadas al local` : 'en el período' },
+    { key: 'tApprove', label: 'Tiempo hasta aprobar', text: fmtHours(data.times.toApproveHours), sub: 'promedio desde que entra' },
+    { key: 'tReceive', label: 'Tiempo hasta recibir', text: fmtHours(data.times.toReceiveHours), sub: 'desde que se aprueba' },
+    { key: 'tRefund', label: 'Tiempo hasta reintegrar', text: fmtHours(data.times.toRefundHours), sub: 'desde que se recibe' },
+  ];
+  const pendingTiles = [
+    { key: 'pa', label: 'Por aprobar', text: p.toApprove.count, sub: old(p.toApprove), color: p.toApprove.count ? 'var(--color-status-urgent)' : undefined },
+    { key: 'pr', label: 'Esperando el producto', text: p.toReceive.count, sub: old(p.toReceive) },
+    { key: 'pf', label: 'Reintegro pendiente', text: p.toRefund.count, sub: old(p.toRefund), color: p.toRefund.count ? 'var(--color-status-urgent)' : undefined },
+  ];
+  const moneyTiles = [
+    { key: 'ret', label: 'Valor de lo devuelto', text: fmtMoney(data.money.returned), sub: 'productos que vuelven' },
+    { key: 'ref', label: 'Reintegros', text: fmtMoney(data.money.refunds), sub: 'a devolver a clientes' },
+    { key: 'dif', label: 'Diferencias a cobrar', text: fmtMoney(data.money.differences), sub: 'cambios a algo más caro' },
+    { key: 'log', label: 'Envíos', text: fmtMoney(data.money.logisticsCost), sub: data.money.shippingCharged ? `${fmtMoney(data.money.shippingCharged)} cobrados al cliente` : 'costo de retiros/envíos' },
+  ];
+  const shown = showAll ? data.recent : data.recent.slice(0, 10);
+  const Tiles = ({ list }) => (
+    <div className={styles.tiles}>
+      {list.map(t => (
+        <div key={t.key} className={`${styles.tile} ${styles.tileFlat}`}>
+          <small>{t.label}</small>
+          <div className={styles.tileRow}><strong style={t.color ? { color: t.color } : undefined}>{t.text}</strong></div>
+          {t.sub && <span className={styles.tileSub}>{t.sub}</span>}
+        </div>
+      ))}
+    </div>
+  );
+
+  return (
+    <section className={`${styles.card} anim-rise`} style={{ '--d': '740ms' }}>
+      <div className={styles.cardHead}>
+        <h2 className={styles.cardTitle}>Cambios y devoluciones</h2>
+        <small>solicitudes CW</small>
+      </div>
+      <p className={styles.labelHint}>
+        Solicitudes de cambios web creadas en el período (bot y punto de venta). Las rechazadas y derivadas al local no suman productos ni plata. "Pendientes" es cómo está hoy, sin importar el período.
+      </p>
+      <Tiles list={tiles} />
+
+      <h3 className={styles.cardTitle} style={{ fontSize: 14, margin: '16px 0 8px' }}>Pendientes ahora</h3>
+      <Tiles list={pendingTiles} />
+
+      <div className={styles.row3} style={{ marginTop: 16 }}>
+        <Breakdown title="Canal" entries={Object.entries(data.byChannel)} labels={SOURCE_LABEL} />
+        <Breakdown title="Zona" entries={Object.entries(data.byZone)} labels={ZONE_LABEL} />
+        <Breakdown title="Estado" entries={Object.entries(data.byStatus)} labels={Object.fromEntries(Object.entries(RETURN_STATUS).map(([k, v]) => [k, v.label]))} />
+      </div>
+
+      <h3 className={styles.cardTitle} style={{ fontSize: 14, margin: '16px 0 8px' }}>Productos con más fallas</h3>
+      {data.topProducts.length === 0 ? <p className={styles.empty}>Sin productos en el período.</p> : (
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead><tr><th>Producto</th><th>Unidades por falla</th><th>Por disconformidad</th><th>Solicitudes</th><th>Valor</th></tr></thead>
+            <tbody>
+              {data.topProducts.map(prod => (
+                <tr key={prod.sku ?? prod.name}>
+                  <td>{prod.name}{prod.sku && <div className={styles.tileSub}>{prod.sku}</div>}</td>
+                  <td style={{ fontWeight: 600, color: prod.falla ? 'var(--color-status-urgent)' : undefined }}>{prod.falla}</td>
+                  <td>{prod.disconformidad}</td>
+                  <td>{prod.requests}</td>
+                  <td>{fmtMoney(prod.value)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      <h3 className={styles.cardTitle} style={{ fontSize: 14, margin: '16px 0 8px' }}>Plata</h3>
+      <Tiles list={moneyTiles} />
+
+      {data.byWeek.length > 1 && (
+        <>
+          <h3 className={styles.cardTitle} style={{ fontSize: 14, margin: '16px 0 8px' }}>Por semana</h3>
+          <div className={styles.tableWrap}>
+            <table className={styles.table}>
+              <thead><tr><th>Semana del</th><th>Cambios</th><th>Devoluciones</th><th>Por falla</th></tr></thead>
+              <tbody>
+                {data.byWeek.map(w => (
+                  <tr key={w.week}><td>{fmtDate(w.week)}</td><td>{w.cambio}</td><td>{w.devolucion}</td><td>{w.falla}</td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      <h3 className={styles.cardTitle} style={{ fontSize: 14, margin: '16px 0 8px' }}>Solicitudes</h3>
+      {data.recent.length === 0 ? <p className={styles.empty}>No entraron solicitudes en este período.</p> : (
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <thead><tr><th>Fecha</th><th>N°</th><th>Tipo</th><th>Productos</th><th>Canal</th><th>Estado</th></tr></thead>
+            <tbody>
+              {shown.map(r => (
+                <tr
+                  key={r.id ?? r.number}
+                  className={r.conversationId ? styles.rowLink : undefined}
+                  onClick={r.conversationId ? () => navigate(`/conversations?open=${encodeURIComponent(r.conversationId)}`) : undefined}
+                >
+                  <td>{fmtActivity(r.createdAt)}</td>
+                  <td>{r.number}{r.orderRef && <div className={styles.tileSub}>pedido #{r.orderRef}</div>}</td>
+                  <td>{KIND_LABEL[r.kind] ?? r.kind} · {REASON_LABEL[r.reason] ?? r.reason}{r.photos > 0 && <div className={styles.tileSub}>📷 {r.photos}</div>}</td>
+                  <td>{r.products}</td>
+                  <td>{SOURCE_LABEL[r.channel] ?? r.channel} · {ZONE_LABEL[r.zone] ?? r.zone}</td>
+                  <td style={{ color: RETURN_STATUS[r.status]?.color, fontWeight: 600 }}>{RETURN_STATUS[r.status]?.label ?? r.status}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {data.recent.length > 10 && (
+            <button type="button" className={styles.labelMore} onClick={() => setShowAll(v => !v)}>
+              {showAll ? 'Ver menos' : `Ver las ${data.recent.length}`}
             </button>
           )}
         </div>

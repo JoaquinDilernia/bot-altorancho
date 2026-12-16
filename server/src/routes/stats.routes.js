@@ -6,6 +6,7 @@ import { getBotCartStats, reconcileBotCarts } from '../services/botCart.service.
 import { aggregateConversations, hadActivityInRange, arMidnight, fromArWallClock, toDate, isoDate, previousRange, previousTotals } from '../services/statsAggregate.js';
 import { waitingSummary, mergeById, visibleTo } from '../services/waiting.js';
 import { getWaitingCandidateDocs } from '../services/conversation.service.js';
+import { aggregateReturns } from '../services/returnsStats.js';
 
 const router = Router();
 router.use(requireAuth);
@@ -181,6 +182,18 @@ router.get('/carts', async (req, res) => {
     res.json(await getBotCartStats(start, end));
   } catch (err) {
     console.error('[stats] carritos:', err);
+    res.status(500).json({ error: err.message });
+  }
+});
+
+// Cambios y devoluciones web (solicitudes CW del punto de venta, misma base).
+router.get('/returns', async (req, res) => {
+  try {
+    const { start, end } = getPeriodRange(req.query.period ?? 'week', req.query.from, req.query.to);
+    const snap = await getDb().collection('pos_web_returns').get();
+    res.json(aggregateReturns(snap.docs.map(d => ({ id: d.id, ...d.data() })), { start, end }));
+  } catch (err) {
+    console.error('[stats] cambios:', err);
     res.status(500).json({ error: err.message });
   }
 });
