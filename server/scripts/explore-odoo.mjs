@@ -1,5 +1,5 @@
 /**
- * Script de exploración Odoo — Alto Rancho
+ * Script de exploración Odoo — Altorancho
  * Corre con: node scripts/explore-odoo.mjs
  * Requiere: ODOO_URL, ODOO_DB, ODOO_USER, ODOO_API_KEY en .env (o variables de entorno)
  */

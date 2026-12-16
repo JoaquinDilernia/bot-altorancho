@@ -1,7 +1,7 @@
 {
   "name": "bot-altorancho-server",
   "version": "1.0.0",
-  "description": "Bot conversacional WhatsApp/Instagram para Alto Rancho - Backend",
+  "description": "Bot conversacional WhatsApp/Instagram para Altorancho - Backend",
   "type": "module",
   "main": "src/app.js",
   "scripts": {

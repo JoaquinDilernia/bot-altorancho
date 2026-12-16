@@ -3,7 +3,7 @@ import { useAuth } from './AuthContext';
 import { authFetch, BASE_URL } from '../lib/api';
 import { brandVars, normalizeHex, DEFAULT_BRAND } from '../lib/brand';
 
-const DEFAULTS = { botName: 'Alto', brandColor: DEFAULT_BRAND, businessName: 'Alto Rancho' };
+const DEFAULTS = { botName: 'Alto', brandColor: DEFAULT_BRAND, businessName: 'Altorancho' };
 
 const BrandContext = createContext({ ...DEFAULTS, updateBrand: () => {} });
 

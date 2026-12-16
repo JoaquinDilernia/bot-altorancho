@@ -37,7 +37,7 @@ router.put('/', requireAtLeastAtencionCliente, async (req, res) => {
 
 // Solo lo necesario para pintar el panel con la marca (sin el resto de la
 // config). Lo usa cualquier rol, operadores incluidos.
-const BRAND_DEFAULTS = { botName: 'Alto', brandColor: '#343535', businessName: 'Alto Rancho' };
+const BRAND_DEFAULTS = { botName: 'Alto', brandColor: '#343535', businessName: 'Altorancho' };
 
 export const brandRouter = Router();
 brandRouter.get('/', async (req, res) => {
@@ -57,8 +57,8 @@ brandRouter.get('/', async (req, res) => {
 function getDefaultConfig() {
   return {
     botName: 'Asistente',
-    botPersonality: `Respondés de forma amigable, natural y cercana — como lo haría una persona real del equipo de Alto Rancho.\nUsás un tono cálido y profesional. Nunca robótico ni genérico.\nEscribís en español rioplatense (vos, che, etc.) con claridad.\nSi no sabés algo, lo decís honestamente y ofrecés derivar a una persona.\nNunca inventás información sobre precios, stock o pedidos — solo usás los datos que te den.`,
-    welcomeMessage: '¡Hola! Soy el asistente de Alto Rancho 👋 ¿En qué puedo ayudarte?',
+    botPersonality: `Respondés de forma amigable, natural y cercana — como lo haría una persona real del equipo de Altorancho.\nUsás un tono cálido y profesional. Nunca robótico ni genérico.\nEscribís en español rioplatense (vos, che, etc.) con claridad.\nSi no sabés algo, lo decís honestamente y ofrecés derivar a una persona.\nNunca inventás información sobre precios, stock o pedidos — solo usás los datos que te den.`,
+    welcomeMessage: '¡Hola! Soy el asistente de Altorancho 👋 ¿En qué puedo ayudarte?',
     offHoursMessage: 'Hola! En este momento estamos fuera de horario, pero te respondemos a la brevedad.',
     businessHours: {
       enabled: false,

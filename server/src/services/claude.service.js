@@ -239,7 +239,7 @@ function buildCurrentDateInstructions() {
 
 function buildSystemPrompt(botConfig = {}, knowledgeBase, orderInfo, orderRef, stockInfo, productInfo, customerContext, availableLabels = [], departments = [], customerTags = [], hasProductTools = false) {
   const botName = botConfig.botName || 'Asistente';
-  const businessName = botConfig.businessName || 'Alto Rancho';
+  const businessName = botConfig.businessName || 'Altorancho';
   const personality = botConfig.botPersonality ||
     `Respondés de forma amigable, natural y cercana — como lo haría una persona real del equipo.
 Usás un tono cálido y profesional. Nunca robótico ni genérico.

@@ -14,9 +14,9 @@ const HISTORY_COLLECTION = 'bot-altorancho_simpliroute_notifications';
 const DEDUP_COLLECTION = 'bot-altorancho_simpliroute_dedup';
 
 // URL del seguimiento en vivo de SimpliRoute. El código es el "ID de
-// referencia" de la visita, que Alto Rancho llena con el número de pedido
+// referencia" de la visita, que Altorancho llena con el número de pedido
 // (opción "Link de Id de seguimiento" activada). Verificado en el panel:
-// Comunicaciones → widget de Live Tracking. Cuenta 100457 = Alto Rancho.
+// Comunicaciones → widget de Live Tracking. Cuenta 100457 = Altorancho.
 const TRACKING_URL_BASE = 'https://livetracking.simpliroute.com/widget/account/100457/tracking/';
 
 // Plantillas de WhatsApp que dispara este webhook — deben existir y estar

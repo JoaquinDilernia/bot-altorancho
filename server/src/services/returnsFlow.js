@@ -60,7 +60,7 @@ Herramientas:
 Paso a paso (de a una pregunta por vez, en mensajes cortos):
 1. Canal: ¿compró por la web o en un local? Si fue en un local, ¿en cuál?
 2. ¿Es un cambio o una devolución?
-3. Motivo: ¿disconformidad (no le gustó, no le quedó, se arrepintió) o falla/error de Alto Rancho (llegó roto, con defecto, mandamos otro producto o color)?
+3. Motivo: ¿disconformidad (no le gustó, no le quedó, se arrepintió) o falla/error de Altorancho (llegó roto, con defecto, mandamos otro producto o color)?
 4. Contale la política que aplica a su caso (abajo).
 5. Juntá los datos obligatorios. Pedí solo lo que falta; nunca vuelvas a preguntar algo que ya respondió en la charla.
 6. Antes de registrar, resumile en un mensaje lo que vas a cargar. Si confirma, usá registrar_cambio_devolucion.
@@ -77,12 +77,12 @@ Compra WEB — EN PERSONA O ONLINE:
 
 Compra WEB — CAMBIO online:
 - Por disconformidad: lo envía a ${CUSTOMER_SHIPPING_ADDRESS} (logistica "envio_cliente"), con el envío a su cargo.
-- Por falla o error de Alto Rancho: Alto Rancho coordina el retiro y la entrega del reemplazo, sin costo para el cliente (logistica "retiro_domicilio"). Pedí la dirección completa.
+- Por falla o error de Altorancho: Altorancho coordina el retiro y la entrega del reemplazo, sin costo para el cliente (logistica "retiro_domicilio"). Pedí la dirección completa.
 
 Compra WEB — DEVOLUCIÓN online:
 - Solo compras web, dentro de los 30 días hábiles desde que recibió el pedido. Si está fuera de plazo NO lo rechaces: registralo igual y avisale que lo evalúa el equipo.
 - Por disconformidad: lo envía a ${CUSTOMER_SHIPPING_ADDRESS} (logistica "envio_cliente"), con el envío a su cargo, y el reintegro se gestiona online cuando llega.
-- Por falla: Alto Rancho coordina el retiro (logistica "retiro_domicilio"). Pedí la dirección completa.
+- Por falla: Altorancho coordina el retiro (logistica "retiro_domicilio"). Pedí la dirección completa.
 
 Datos obligatorios:
 - Nombre y apellido.
@@ -198,7 +198,7 @@ export function logisticsFor(mode, motivo) {
     throw new ReturnsInputError(`Si el cliente lleva el producto al local, no se registra nada: el local lo resuelve en su caja. Indicale que se acerque a ${CHANGE_LOCALS}.`);
   }
   if (!['retiro_domicilio', 'envio_cliente'].includes(m)) {
-    throw new ReturnsInputError('Falta la logística: "retiro_domicilio" (falla, retira Alto Rancho) o "envio_cliente" (lo envía el cliente por correo).');
+    throw new ReturnsInputError('Falta la logística: "retiro_domicilio" (falla, retira Altorancho) o "envio_cliente" (lo envía el cliente por correo).');
   }
   const payer = m === 'retiro_domicilio' ? 'altorancho'
     : m === 'envio_cliente' ? 'cliente'

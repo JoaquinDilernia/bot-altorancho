@@ -1,7 +1,7 @@
 {
-  "name": "Alto Rancho Bot — Panel",
-  "short_name": "Alto Rancho",
-  "description": "Panel de administración del bot de Alto Rancho",
+  "name": "Altorancho Bot — Panel",
+  "short_name": "Altorancho",
+  "description": "Panel de administración del bot de Altorancho",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

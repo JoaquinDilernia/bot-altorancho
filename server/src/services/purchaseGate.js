@@ -7,7 +7,7 @@
 // Solo WhatsApp (botones). Si el cliente escribe otra cosa en lugar de
 // contestar, no se lo traba: la charla sigue normal sin bandeja de entrada.
 
-export const GATE_BOUGHT_PROMPT = '¡Hola! 👋 Para ayudarte mejor: ¿ya hiciste una compra en Alto Rancho?';
+export const GATE_BOUGHT_PROMPT = '¡Hola! 👋 Para ayudarte mejor: ¿ya hiciste una compra en Altorancho?';
 export const GATE_BOUGHT_BUTTONS = [
   { id: 'gate_bought_yes', title: 'Sí, ya compré' },
   { id: 'gate_bought_no', title: 'Todavía no' },

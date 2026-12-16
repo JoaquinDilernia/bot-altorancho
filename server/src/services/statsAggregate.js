@@ -1,7 +1,7 @@
 import { isWithinConfiguredHoursAt } from './businessHours.js';
 import { ESCALATION_REASONS } from './escalationReasons.js';
 
-// Alto Rancho opera en Argentina (UTC-3 fijo, sin horario de verano desde 2009).
+// Altorancho opera en Argentina (UTC-3 fijo, sin horario de verano desde 2009).
 // Los "días" de las estadísticas (períodos y desglose diario) deben calcularse
 // en ese huso horario SIEMPRE, sin importar en qué TZ corra el proceso Node
 // (en Railway/producción suele ser UTC por default). Si esto se calculara con

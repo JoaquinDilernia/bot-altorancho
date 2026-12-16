@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 
-const APP_TITLE = 'Alto Rancho';
+const APP_TITLE = 'Altorancho';
 
 export function useNotifications(conversations) {
   const prevRef = useRef(null);

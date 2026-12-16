@@ -149,7 +149,7 @@ const ENTRY_MENU_BODY = '¡Hola! 👋 Elegí una opción para que te pueda ayuda
 const ENTRY_MENU_BUTTON_TEXT = 'Ver opciones';
 const ENTRY_MENU_SECTIONS = [
   {
-    title: 'Alto Rancho',
+    title: 'Altorancho',
     rows: [
       { id: 'menu_order_status', title: 'Estado de pedido', description: 'Consultar en qué está tu pedido' },
       { id: 'menu_order_change', title: 'Cambios y devoluciones', description: 'Cambiar o devolver un producto' },
@@ -203,7 +203,7 @@ const HORARIOS_FALLBACK = 'No tengo cargados los horarios en este momento. Te re
 
 function buildDepartmentSections(departments) {
   return [{
-    title: 'Equipo Alto Rancho',
+    title: 'Equipo Altorancho',
     rows: departments.map(d => ({ id: `dept_${d.id}`, title: d.name.slice(0, 24) })),
   }];
 }
@@ -1055,7 +1055,7 @@ async function buildAndRecordCart(productos, contactId) {
 
 export const PRODUCT_SEARCH_TOOL = {
   name: 'buscar_productos',
-  description: 'Busca productos en la tienda online de Alto Rancho (TiendaNube) y devuelve, por producto, su link y la disponibilidad web por variante (color/medida/etc.) con sus ids. La búsqueda matchea contra el NOMBRE del producto. No trae stock de los locales.',
+  description: 'Busca productos en la tienda online de Altorancho (TiendaNube) y devuelve, por producto, su link y la disponibilidad web por variante (color/medida/etc.) con sus ids. La búsqueda matchea contra el NOMBRE del producto. No trae stock de los locales.',
   input_schema: {
     type: 'object',
     properties: {
@@ -1094,7 +1094,7 @@ export const CART_TOOL = {
 // la búsqueda — un "¿y en Belgrano?" sin repetir el nombre no consultaba nada.
 export const STORE_STOCK_TOOL = {
   name: 'consultar_stock_locales',
-  description: 'Consulta la disponibilidad de UN producto en los locales físicos de Alto Rancho (Belgrano, Las Lomas de San Isidro, Alcorta) según el sistema de stock, más la disponibilidad web. Usala cuando pregunten si hay en un local, dónde verlo o comprarlo en persona, o si conviene ir. Pasá producto_id tal como vino de buscar_productos y, si el cliente eligió color/medida, la variante_id; si todavía no tenés el id, pasá consulta con el nombre.',
+  description: 'Consulta la disponibilidad de UN producto en los locales físicos de Altorancho (Belgrano, Las Lomas de San Isidro, Alcorta) según el sistema de stock, más la disponibilidad web. Usala cuando pregunten si hay en un local, dónde verlo o comprarlo en persona, o si conviene ir. Pasá producto_id tal como vino de buscar_productos y, si el cliente eligió color/medida, la variante_id; si todavía no tenés el id, pasá consulta con el nombre.',
   input_schema: {
     type: 'object',
     properties: {
