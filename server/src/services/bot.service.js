@@ -1,5 +1,9 @@
 import { parseReasonMarker } from './escalationReasons.js';
 import { parseBandejaMarkers } from './bandejas.js';
+import {
+  GATE_BOUGHT_PROMPT, GATE_BOUGHT_BUTTONS, GATE_RECEIVED_PROMPT, GATE_RECEIVED_BUTTONS, GATE_ASK_HELP,
+  isGateButton, readAnswer, nextGateStep, shouldAskGate, gateContextLine,
+} from './purchaseGate.js';
 import { persistRemoteMedia } from './mediaStore.js';
 import { generateBotResponse } from './claude.service.js';
 import { getKnowledgeBasePrompt, getKnowledgeItemByTitle } from './knowledge.service.js';
@@ -436,6 +440,74 @@ function resolveReplyTo(history, replyToWaMsgId) {
   return { preview, role: original.role };
 }
 
+function setGate(from, gate) {
+  return getDb().collection('bot-altorancho_conversations').doc(from).update({ gate, updatedAt: new Date() });
+}
+
+/**
+ * Pregunta de entrada. Devuelve:
+ *   { action: 'continue' } → sigue el flujo normal
+ *   { action: 'handled' }  → ya se contestó al cliente, no hacer nada más
+ *   { action: 'replay', text } → terminó: responder la consulta inicial
+ *   { action: 'menu' }     → terminó sin consulta pendiente y hay menú guiado
+ */
+async function runPurchaseGate({ from, msg, text, type, conversation, history, justReopened, botConfig, contactName, messageId, replyTo }) {
+  const gate = conversation.gate ?? null;
+  const interactiveId = type === 'interactive' ? msg.interactiveId : null;
+  const userLine = (content) => appendMessage(from, { role: 'user', content, contactName, messageId, ...(replyTo && { replyTo }) });
+  const ask = async (prompt, buttons) => {
+    await sendWhatsAppInteractiveButtons(from, prompt, buttons);
+    await appendMessage(from, { role: 'assistant', content: prompt });
+  };
+
+  // Sin pregunta en curso
+  if (!gate || gate.step === 'done') {
+    // Un botón viejo tocado después: se ignora en silencio.
+    if (isGateButton(interactiveId)) { await userLine(text || '(respuesta)'); return { action: 'handled' }; }
+    if (!shouldAskGate({ conversation, historyLength: history.length, justReopened, botConfig })) return { action: 'continue' };
+    // Solo texto: un audio/imagen de entrada sigue el flujo normal.
+    if (type !== 'text' || !text?.trim()) return { action: 'continue' };
+    let saved = false;
+    try {
+      await userLine(text);
+      saved = true;
+      await ask(GATE_BOUGHT_PROMPT, GATE_BOUGHT_BUTTONS);
+      await setGate(from, { step: 'bought', pendingText: text.trim().slice(0, 2000), askedAt: new Date() });
+      return { action: 'handled' };
+    } catch (err) {
+      console.error(`[gate] No se pudo preguntar a ${from}:`, err.message);
+      await setGate(from, { step: 'done', bandeja: null }).catch(() => {});
+      // Si el mensaje ya quedó guardado, el bot lo contesta sin volver a guardarlo.
+      return saved ? { action: 'replay', text: text.trim() } : { action: 'continue' };
+    }
+  }
+
+  // Esperando respuesta
+  const answer = readAnswer({ step: gate.step, interactiveId, text });
+  // Botón de la otra pregunta (tocó uno viejo): se ignora.
+  if (!answer && isGateButton(interactiveId)) { await userLine(text || '(respuesta)'); return { action: 'handled' }; }
+  if (!answer) {
+    // Escribió otra cosa: no se lo traba, sigue la charla normal.
+    await setGate(from, { step: 'done', bandeja: null, pendingText: null });
+    conversation.gate = { step: 'done', bandeja: null };
+    return { action: 'continue' };
+  }
+  await userLine(text || (answer === 'yes' ? 'Sí' : 'No'));
+  const next = nextGateStep(gate.step, answer);
+  if (next.ask === 'received') {
+    await ask(GATE_RECEIVED_PROMPT, GATE_RECEIVED_BUTTONS);
+    await setGate(from, { ...gate, step: 'received' });
+    return { action: 'handled' };
+  }
+  await setGate(from, { step: 'done', bandeja: next.bandeja, pendingText: null, answeredAt: new Date() });
+  console.log(`[gate] ${from} → ${next.bandeja}`);
+  if (gate.pendingText) return { action: 'replay', text: gate.pendingText };
+  if (botConfig.flowMode === 'menu') return { action: 'menu' };
+  await appendMessage(from, { role: 'assistant', content: GATE_ASK_HELP });
+  await sendWhatsAppMessage(from, GATE_ASK_HELP).catch(() => {});
+  return { action: 'handled' };
+}
+
 async function processIncomingMessageInternal(msg) {
   const { channel, from, type, mediaId, mediaUrl, contactName, messageId, replyToWaMsgId } = msg;
   let { text } = msg; // un audio transcripto pasa a ser el texto del mensaje
@@ -468,7 +540,9 @@ async function processIncomingMessageInternal(msg) {
   // estado inconsistente (ver Task 1 del fix). Se fuerza humanMode a false
   // acá sin depender de su valor previo, para que el sistema se autorepare
   // ante cualquier otra forma en que ese estado inconsistente pueda producirse.
+  let justReopened = false;
   if (isArchived) {
+    justReopened = true;
     const previousStatus = conversation.status;
     await Promise.all([
       updateConversationStatus(from, 'bot'),
@@ -476,7 +550,8 @@ async function processIncomingMessageInternal(msg) {
       updateAssignment(from, null),
       // Arranca un ciclo nuevo: una derivación de una charla anterior no tiene
       // que hacer que esta cuente como "resuelta por agente" (statsAggregate).
-      getDb().collection('bot-altorancho_conversations').doc(from).update({ cycleStartedAt: new Date() }),
+      // gate: null → en el ciclo nuevo se vuelve a preguntar si ya compró.
+      getDb().collection('bot-altorancho_conversations').doc(from).update({ cycleStartedAt: new Date(), gate: null }),
       setMenuState(from, { menuShown: false, pendingMenuTopic: null }),
     ]);
     conversation.status = 'bot';
@@ -484,6 +559,7 @@ async function processIncomingMessageInternal(msg) {
     conversation.assignedTo = null;
     conversation.menuShown = false;
     conversation.pendingMenuTopic = null;
+    conversation.gate = null;
     console.log(`[bot] Conversación ${from} reabierta automáticamente desde '${previousStatus}'`);
   }
 
@@ -516,11 +592,25 @@ async function processIncomingMessageInternal(msg) {
     return;
   }
 
+  // --- Pregunta de entrada: ¿ya compraste? / ¿ya recibiste? (purchaseGate.js) ---
+  let skipMenuAppend = !!msg.replay;
+  if (channel === 'whatsapp' && !msg.replay) {
+    const gate = await runPurchaseGate({ from, msg, text, type, conversation, history, justReopened, botConfig, contactName, messageId, replyTo });
+    if (gate.action === 'handled') return;
+    if (gate.action === 'replay') {
+      // Ya contestó: el bot responde ahora la consulta con la que arrancó.
+      return processIncomingMessageInternal({
+        channel, from, contactName, type: 'text', text: gate.text, replay: true,
+      });
+    }
+    if (gate.action === 'menu') { conversation.menuShown = false; skipMenuAppend = true; }
+  }
+
   // --- Menú guiado (flowMode === 'menu') ---
   if (channel === 'whatsapp' && botConfig.flowMode === 'menu' && !conversation.menuShown) {
     const sent = await sendEntryMenu(from);
     if (sent) {
-      if (text?.trim()) {
+      if (text?.trim() && !skipMenuAppend) {
         await appendMessage(from, { role: 'user', content: text, contactName, messageId, ...(replyTo && { replyTo }) });
       }
       await appendMessage(from, { role: 'assistant', content: ENTRY_MENU_BODY });
@@ -618,7 +708,14 @@ async function processIncomingMessageInternal(msg) {
     await appendMessage(from, { role: 'user', content: userContent, mediaType: 'image', mediaId: mediaId ?? null, ...storageField, contactName, messageId, ...(replyTo && { replyTo }) });
   } else if (!audioSaved) {
     if (!text?.trim()) return;
-    await appendMessage(from, { role: 'user', content: text, contactName, messageId, ...(replyTo && { replyTo }) });
+    if (msg.replay) {
+      // El mensaje ya está guardado (antes de la pregunta de entrada): se saca
+      // del historial para que Claude no lo vea dos veces.
+      const idx = history.map(m => m.role === 'user' && m.content === text).lastIndexOf(true);
+      if (idx >= 0) history = [...history.slice(0, idx), ...history.slice(idx + 1)];
+    } else {
+      await appendMessage(from, { role: 'user', content: text, contactName, messageId, ...(replyTo && { replyTo }) });
+    }
   }
 
   // Detect urgency keywords and flag (as urgent flag, not status change)
@@ -637,7 +734,9 @@ async function processIncomingMessageInternal(msg) {
     resolveStockContext(text ?? ''),
     resolveProductInfoContext(text ?? ''),
   ]);
-  const customerContext = buildCustomerContext(customer);
+  let customerContext = buildCustomerContext(customer);
+  const gateLine = gateContextLine(conversation.gate?.bandeja);
+  if (gateLine) customerContext = `${customerContext ?? ''}\n\n${gateLine}`.trim();
 
   if (orderContext.tnCustomer) {
     linkCustomerFromOrder(from, orderContext.tnCustomer).catch(err =>

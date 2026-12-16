@@ -33,6 +33,15 @@ const FILTERS = [
   { value: 'postventa', label: 'Postventa' },
   { value: 'archived',  label: 'Archivados' },
 ];
+// El resto del equipo (operadores: locales, logística…) solo ve lo suyo.
+const TEAM_FILTERS = [
+  { value: 'mine',      label: 'Mis casos' },
+  { value: 'archived',  label: 'Archivados' },
+];
+// Bandejas: admin y Atención al cliente.
+function seesBandejas(agent) {
+  return agent?.role === 'admin' || agent?.role === 'atencion_cliente';
+}
 
 const SLA_WARN_MS  = 15 * 60 * 1000;  // 15 min → amarillo
 const SLA_ALERT_MS = 30 * 60 * 1000;  // 30 min → naranja
@@ -749,7 +758,13 @@ export default function Conversations() {
   const [customer, setCustomer] = useState(null);
   const [notes, setNotes] = useState('');
   const [savingNotes, setSavingNotes] = useState(false);
-  const [filter, setFilter] = useState('bot');
+  const [filter, setFilter] = useState(() => (agent && !seesBandejas(agent) ? 'mine' : 'bot'));
+  // Si el agente carga después, acomodar la pestaña a su rol.
+  useEffect(() => {
+    if (!agent) return;
+    const allowed = (seesBandejas(agent) ? FILTERS : TEAM_FILTERS).map(f => f.value);
+    setFilter(f => (allowed.includes(f) ? f : allowed[0]));
+  }, [agent?.role]);
   // Postventa: '' = todas, o una de las dos subbandejas
   const [postventaSub, setPostventaSub] = useState('');
   // Horario de atención + umbral de espera para Crítico (Config)
@@ -1109,7 +1124,7 @@ export default function Conversations() {
       setShowNewConvModal(false);
       await loadConversations();
       setSelected(conv);
-      setFilter(isPostventa(inboxOf(conv)) ? 'postventa' : inboxOf(conv));
+      setFilter(!seesBandejas(agent) ? 'mine' : isPostventa(inboxOf(conv)) ? 'postventa' : inboxOf(conv));
     } catch (err) {
       setNewConvError(err.message);
     } finally {
@@ -1635,6 +1650,9 @@ export default function Conversations() {
         } else if (filter === 'postventa') {
           if (!isPostventa(inbox)) return false;
           if (postventaSub && inbox !== postventaSub) return false;
+        } else if (filter === 'mine') {
+          const myDept = agent?.department;
+          if (!c.humanMode || (c.assignedTo !== myId && c.assignedTo !== agent?.email && (!myDept || c.assignedTo !== myDept))) return false;
         }
 
         if (labelFilter && !(c.labels ?? []).includes(labelFilter)) return false;
@@ -1679,12 +1697,7 @@ export default function Conversations() {
             onChange={e => setSearch(e.target.value)}
           />
           <div className={styles.chips} role="tablist" aria-label="Filtros">
-            {FILTERS.filter(f => {
-              if (!f.minRole) return true;
-              if (f.minRole === 'atencion_cliente') return agent?.role === 'admin' || agent?.role === 'atencion_cliente';
-              if (f.minRole === 'admin') return agent?.role === 'admin';
-              return true;
-            }).map(f => (
+            {(seesBandejas(agent) ? FILTERS : TEAM_FILTERS).map(f => (
               <button
                 key={f.value}
                 onClick={() => { setFilter(f.value); if (f.value !== 'postventa') setPostventaSub(''); }}
@@ -1821,7 +1834,7 @@ export default function Conversations() {
                       </select>
                     </span>
                   )}
-                  {!isArchived && selectedInbox !== 'bot' && (
+                  {!isArchived && selectedInbox !== 'bot' && seesBandejas(agent) && (
                     <select
                       className={styles.bandejaSelect}
                       value={selectedInbox}

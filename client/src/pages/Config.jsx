@@ -204,11 +204,20 @@ export default function Config() {
           </div>
         </section>
 
-        {/* Bandeja Crítico */}
+        {/* Bandejas */}
         <section className={styles.section}>
           <div className={styles.sectionHead}>
-            <h2 className={styles.sectionTitle}>Bandeja Crítico</h2>
+            <h2 className={styles.sectionTitle}>Bandejas</h2>
+            <ToggleField
+              label="Preguntar si ya compró al empezar"
+              checked={config.purchaseGate !== false}
+              onChange={(v) => setConfig({ ...config, purchaseGate: v })}
+            />
           </div>
+          <p className={styles.hint}>
+            Al arrancar una charla por WhatsApp el bot pregunta "¿ya hiciste una compra?" y, si dice que sí, "¿ya recibiste tu pedido?".
+            Con eso, si se deriva, el chat cae directo en Preventa o en Postventa (No recibió / Recibió).
+          </p>
           <div className={styles.field}>
             <label className={styles.label}>Horas de espera para pasar a Crítico</label>
             <input

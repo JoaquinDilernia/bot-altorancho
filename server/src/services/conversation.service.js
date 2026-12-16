@@ -206,9 +206,13 @@ export async function dispatchConversation(contactId, patch) {
       update.escalationReason = patch.escalationReason ?? null;
       update.escalationDetail = patch.escalationDetail ?? null;
       // Bandeja (bandejas.js): la que eligió el bot o, si no, la del motivo.
-      update.bandeja = isBandeja(patch.bandeja)
-        ? patch.bandeja
-        : bandejaFromReason(patch.escalationReason, current.lastOrderRef);
+      // Manda lo que contestó el cliente al empezar (purchaseGate.js); si no
+      // contestó, la que eligió el bot; si no, la del motivo.
+      update.bandeja = isBandeja(current.gate?.bandeja)
+        ? current.gate.bandeja
+        : isBandeja(patch.bandeja)
+          ? patch.bandeja
+          : bandejaFromReason(patch.escalationReason, current.lastOrderRef);
     }
     if (patch.humanMode === false) {
       update.waitingSince = null;
