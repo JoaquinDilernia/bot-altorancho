@@ -69,7 +69,7 @@ export function createReturnsToolRunner(deps) {
     const uploaded = [];
     for (const pick of picks) {
       try {
-        const media = await deps.downloadMedia(pick.mediaId);
+        const media = pick.storagePath ? await deps.readStoredMedia(pick.storagePath) : await deps.downloadMedia(pick.mediaId);
         const mimetype = normalizeEvidenceMime(media?.mimeType);
         if (!media?.buffer || !mimetype) {
           log.info(`[returns] ${contactId}: media ${pick.mediaId} con formato no soportado (${media?.mimeType ?? '?'}), se saltea`);
@@ -143,7 +143,12 @@ export function createReturnsToolRunner(deps) {
     const key = returnKey(input);
     const conv = await readConversation(contactId);
     let created;
+    // Instagram: en una falla la foto es obligatoria (en WhatsApp la pide el formulario).
+    const evidenceBefore = pickEvidenceMessages(conv.messages, { cycleStartedAt: conv.cycleStartedAt, alreadyUploaded: conv.webReturnEvidenceIds });
     try {
+      if (channel === 'instagram' && String(input?.motivo ?? '').trim() === 'falla' && !evidenceBefore.length && !conv.webReturnId) {
+        throw new ReturnsInputError('Es una falla y el cliente todavía no mandó ninguna foto: NO registres. Pedile que mande por acá al menos una foto (o un video) donde se vea el problema y, cuando llegue, volvé a registrar.');
+      }
       if (key && conv.webReturnId && conv.webReturnKey === key && isInCurrentCycle(conv.webReturnAt, conv.cycleStartedAt, toMillis(deps.now?.() ?? new Date()))) {
         // Ya se registró en esta charla (ej: Claude vuelve a llamar para
         // sumar fotos que llegaron después): no se crea otra, solo se suben
@@ -184,7 +189,7 @@ export function createReturnsToolRunner(deps) {
 
     // Evidencia: fotos/videos de WhatsApp del ciclo actual (máx. 10), una sola vez cada una.
     let picks = [];
-    if (requestId && channel === 'whatsapp') {
+    if (requestId && ['whatsapp', 'instagram'].includes(channel)) {
       picks = pickEvidenceMessages(conv.messages, { cycleStartedAt: conv.cycleStartedAt, alreadyUploaded: conv.webReturnEvidenceIds });
       if (picks.length) {
         const job = uploadEvidenceFor(contactId, requestId, picks);

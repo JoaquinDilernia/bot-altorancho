@@ -53,6 +53,13 @@ export async function persistRemoteMedia(url) {
   }
 }
 
+// Lee un archivo guardado: { buffer, mimeType }.
+export async function readStoredMedia(path) {
+  const file = bucket().file(path);
+  const [[buffer], [meta]] = await Promise.all([file.download(), file.getMetadata()]);
+  return { buffer, mimeType: meta.contentType ?? 'application/octet-stream' };
+}
+
 export async function streamStoredMedia(path, res) {
   const file = bucket().file(path);
   const [meta] = await file.getMetadata();

@@ -23,6 +23,7 @@ function setup({ conv = {}, client = {}, media = {} } = {}) {
     saveReturnRef: async (id, f) => { calls.saved.push({ id, ...f }); },
     addEvidenceIds: async (id, ids) => { calls.evidenceIds.push(...ids); },
     downloadMedia: async (mediaId) => media[mediaId] ?? { buffer: Buffer.from(`img-${mediaId}`), mimeType: 'image/jpeg' },
+    readStoredMedia: async (path) => ({ buffer: Buffer.from(`ig-${path}`), mimeType: 'image/jpeg' }),
     waitForEvidence: true,
     now: () => new Date('2026-12-16T12:00:00Z'),
     log: { info: () => {}, error: () => {} },
@@ -133,4 +134,31 @@ test('returnKey', () => {
 test('tool desconocida', async () => {
   const { run } = setup();
   assert.match((await run('otra', {}, ctx)).error, /desconocida/);
+});
+
+test('instagram: falla sin foto no se registra; con foto de IG (storagePath) se registra y se adjunta', async () => {
+  const igCtx = { contactId: '1849', channel: 'instagram' };
+  const sin = setup({ conv: { cycleStartedAt: new Date('2026-12-16T00:00:00Z'), messages: [{ role: 'user', content: 'hola', timestamp: new Date('2026-12-16T10:00:00Z') }] } });
+  const out1 = await sin.run('registrar_cambio_devolucion', webInput, igCtx);
+  assert.match(out1.error, /foto/);
+  assert.equal(sin.calls.web.length, 0);
+
+  const disc = await sin.run('registrar_cambio_devolucion', { ...webInput, motivo: 'disconformidad', logistica: 'envio_cliente' }, igCtx);
+  assert.equal(disc.error, undefined);
+
+  const con = setup({ conv: { cycleStartedAt: new Date('2026-12-16T00:00:00Z'), messages: [
+    { role: 'user', mediaType: 'image', mediaId: null, storagePath: 'media/2026-12/a.jpg', timestamp: new Date('2026-12-16T10:00:00Z') },
+  ] } });
+  const out2 = await con.run('registrar_cambio_devolucion', webInput, igCtx);
+  assert.equal(out2.error, undefined);
+  assert.equal(con.calls.web.length, 1);
+  assert.deepEqual(con.calls.upload.map(u => Buffer.from(u.base64, 'base64').toString()), ['ig-media/2026-12/a.jpg']);
+  assert.deepEqual(con.calls.evidenceIds, ['storage:media/2026-12/a.jpg']);
+});
+
+test('whatsapp: la falla no exige foto en el registro (la pide el formulario)', async () => {
+  const { run, calls } = setup({ conv: { messages: [] } });
+  const out = await run('registrar_cambio_devolucion', webInput, ctx);
+  assert.equal(out.error, undefined);
+  assert.equal(calls.web.length, 1);
 });

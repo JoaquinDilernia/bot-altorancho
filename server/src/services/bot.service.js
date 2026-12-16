@@ -4,7 +4,7 @@ import {
   GATE_BOUGHT_PROMPT, GATE_BOUGHT_BUTTONS, GATE_RECEIVED_PROMPT, GATE_RECEIVED_BUTTONS, GATE_ASK_HELP,
   isGateButton, readAnswer, nextGateStep, shouldAskGate, gateContextLine,
 } from './purchaseGate.js';
-import { persistRemoteMedia } from './mediaStore.js';
+import { persistRemoteMedia, readStoredMedia } from './mediaStore.js';
 import { generateBotResponse } from './claude.service.js';
 import { getKnowledgeBasePrompt, getKnowledgeItemByTitle } from './knowledge.service.js';
 import {
@@ -666,7 +666,7 @@ async function processIncomingMessageInternal(msg) {
   // Instagram solo manda una URL de CDN que vence en días: guardamos copia
   // propia para que el panel pueda mostrar el archivo (WhatsApp usa mediaId).
   let igStored = null;
-  if (channel === 'instagram' && mediaUrl && ['image', 'audio', 'document'].includes(type)) {
+  if (channel === 'instagram' && mediaUrl && ['image', 'audio', 'document', 'video'].includes(type)) {
     igStored = await persistRemoteMedia(mediaUrl);
   }
   const storageField = igStored ? { storagePath: igStored.path } : {};
@@ -707,9 +707,9 @@ async function processIncomingMessageInternal(msg) {
   // (son evidencia de fallas y se suben a la solicitud) y Claude se entera
   // de que llegó. Con el flujo apagado, igual que siempre.
   let videoSaved = false;
-  if (type === 'video' && returnsFlowOn && channel === 'whatsapp' && mediaId) {
+  if (type === 'video' && returnsFlowOn && ((channel === 'whatsapp' && mediaId) || (channel === 'instagram' && igStored))) {
     const videoContent = text?.trim() ? `[Video] ${text}` : '[Video recibido]';
-    await appendMessage(from, { role: 'user', content: videoContent, mediaType: 'video', mediaId, contactName, messageId, ...(replyTo && { replyTo }) });
+    await appendMessage(from, { role: 'user', content: videoContent, mediaType: 'video', mediaId: mediaId ?? null, ...storageField, contactName, messageId, ...(replyTo && { replyTo }) });
     text = videoContent;
     videoSaved = true;
   } else if (type === 'video' || type === 'sticker') {
@@ -1129,6 +1129,7 @@ const runReturnsTool = createReturnsToolRunner({
   addEvidenceIds: (contactId, ids) => getDb().collection(CONVERSATIONS).doc(contactId)
     .update({ webReturnEvidenceIds: admin.firestore.FieldValue.arrayUnion(...ids) }),
   downloadMedia: (mediaId) => downloadMetaMedia(mediaId),
+  readStoredMedia: (path) => readStoredMedia(path),
   formFlowId: (contactId) => (isReturnsFlowOn(contactId) ? returnsFormFlowId() : null),
   saveReturnForm: (contactId, state) => getDb().collection(CONVERSATIONS).doc(contactId).update({ returnForm: state }),
 });

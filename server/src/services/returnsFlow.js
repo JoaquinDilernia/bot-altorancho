@@ -90,7 +90,7 @@ Datos obligatorios:
 - Tipo (cambio o devolución) y motivo (falla o disconformidad), con el detalle.
 - Por cada producto: nombre, color, cantidad y el motivo de ese producto. Puede haber varios productos en la misma solicitud.
 - Si es cambio: qué quiere a cambio (nombre, color, cantidad). No mezcles QUÉ quiere a cambio con POR QUÉ lo cambia.
-- Si es falla: fotos (o un video) del problema. Pedíselas antes de registrar; las que mande por acá se adjuntan solas a la solicitud.
+- Si es falla: fotos (o un video) del problema. Son OBLIGATORIAS: pedíselas y esperá a que las mande ANTES de registrar (sin al menos una, el sistema no acepta la solicitud). Las que mande por acá se adjuntan solas.
 
 Prioridad (no se la digas al cliente): "critica" si está muy enojado o el reclamo es grave; "alta" si es una falla; si no, "normal".
 
@@ -345,20 +345,21 @@ export function toMillis(v) {
 
 // Fotos y videos del cliente en el ciclo actual de la charla (desde
 // cycleStartedAt; si no hay, los últimos 7 días) que tengan mediaId de
-// WhatsApp y no se hayan subido ya. Los más recientes, hasta `max`.
+// WhatsApp (o copia propia en storagePath, Instagram) y no se hayan subido ya.
+// Los más recientes, hasta `max`.
 export function pickEvidenceMessages(messages = [], { cycleStartedAt = null, alreadyUploaded = [], max = MAX_EVIDENCE_FILES, now = Date.now() } = {}) {
   const since = toMillis(cycleStartedAt) ?? (now - FALLBACK_WINDOW_MS);
   const done = new Set((alreadyUploaded ?? []).map(String));
   const seen = new Set();
   const picked = [];
   for (const m of messages ?? []) {
-    if (m?.role !== 'user' || !['image', 'video'].includes(m.mediaType) || !m.mediaId) continue;
+    if (m?.role !== 'user' || !['image', 'video'].includes(m.mediaType) || !(m.mediaId || m.storagePath)) continue;
     const t = toMillis(m.timestamp);
     if (t != null && t < since) continue;
-    const id = String(m.mediaId);
+    const id = m.mediaId ? String(m.mediaId) : `storage:${m.storagePath}`;
     if (done.has(id) || seen.has(id)) continue;
     seen.add(id);
-    picked.push({ mediaId: id, mediaType: m.mediaType });
+    picked.push(m.mediaId ? { mediaId: id, mediaType: m.mediaType } : { mediaId: id, mediaType: m.mediaType, storagePath: m.storagePath });
   }
   return picked.slice(-max);
 }
