@@ -6,7 +6,7 @@ import { useNotifications } from '../hooks/useNotifications.js';
 import { useBrand } from '../contexts/BrandContext';
 import BotFace from '../components/ui/BotFace';
 import { avatarColor, pillFor, initials, listTime, buildTimeline, mergeWaiting } from '../lib/conversationView';
-import { BANDEJA_LABELS, inboxOf, isPostventa, isCritical, byOldestWaiting } from '../lib/bandejas';
+import { BANDEJA_LABELS, inboxOf, isPostventa, isCritical, byOldestWaiting, isTeamConv, teamAreas } from '../lib/bandejas';
 import styles from './Conversations.module.css';
 
 
@@ -31,6 +31,8 @@ const FILTERS = [
   { value: 'critical',  label: '🔴 Crítico' },
   { value: 'preventa',  label: 'Preventa' },
   { value: 'postventa', label: 'Postventa' },
+  // Equipo: lo que tiene cada área/agente, para ver si se le acumulan mensajes.
+  { value: 'equipo',    label: 'Equipo' },
   { value: 'archived',  label: 'Archivados' },
 ];
 // El resto del equipo (operadores: locales, logística…) solo ve lo suyo.
@@ -760,6 +762,8 @@ export default function Conversations() {
   }, [agent?.role]);
   // Postventa: '' = todas, o una de las dos subbandejas
   const [postventaSub, setPostventaSub] = useState('');
+  // Equipo: '' = todas las áreas, o la clave asignada (depto o agente)
+  const [equipoSub, setEquipoSub] = useState('');
   // Horario de atención + umbral de espera para Crítico (Config)
   const [critCfg, setCritCfg] = useState({});
   useEffect(() => {
@@ -1643,6 +1647,9 @@ export default function Conversations() {
         } else if (filter === 'postventa') {
           if (!isPostventa(inbox)) return false;
           if (postventaSub && inbox !== postventaSub) return false;
+        } else if (filter === 'equipo') {
+          if (!isTeamConv(c)) return false;
+          if (equipoSub && c.assignedTo !== equipoSub) return false;
         } else if (filter === 'mine') {
           const myDept = agent?.department;
           if (!c.humanMode || (c.assignedTo !== myId && c.assignedTo !== agent?.email && (!myDept || c.assignedTo !== myDept))) return false;
@@ -1657,6 +1664,8 @@ export default function Conversations() {
   const criticalIds = new Set(conversations.filter(c => isCritical(c, critCfg)).map(c => c.id));
   if (filter === 'critical') {
     filtered.sort(byOldestWaiting);
+  } else if (filter === 'equipo') {
+    filtered.sort((a, b) => (Number(b.unread) || 0) - (Number(a.unread) || 0) || byOldestWaiting(a, b));
   } else if (filter === 'preventa' || filter === 'postventa') {
     filtered.sort((a, b) => {
       const ca = criticalIds.has(a.id), cb = criticalIds.has(b.id);
@@ -1670,6 +1679,9 @@ export default function Conversations() {
     if (inbox === 'preventa') inboxCounts.preventa++;
     else if (isPostventa(inbox)) { inboxCounts.postventa++; inboxCounts[inbox]++; }
   }
+  const areas = teamAreas(conversations, nameMap);
+  // En Equipo el número es de mensajes sin leer acumulados, no de charlas.
+  inboxCounts.equipo = areas.reduce((n, a) => n + a.unread, 0);
 
   const selectedPill = selected ? pillOf(selected) : null;
 
@@ -1693,7 +1705,7 @@ export default function Conversations() {
             {(seesBandejas(agent) ? FILTERS : TEAM_FILTERS).map(f => (
               <button
                 key={f.value}
-                onClick={() => { setFilter(f.value); if (f.value !== 'postventa') setPostventaSub(''); }}
+                onClick={() => { setFilter(f.value); if (f.value !== 'postventa') setPostventaSub(''); if (f.value !== 'equipo') setEquipoSub(''); }}
                 className={`${styles.filterChip} ${filter === f.value ? styles.filterChipActive : ''}`}
                 role="tab"
                 aria-selected={filter === f.value}
@@ -1717,6 +1729,31 @@ export default function Conversations() {
                 >
                   {label}
                   {value && inboxCounts[value] > 0 && <em className={styles.filterChipCount}>{inboxCounts[value]}</em>}
+                </button>
+              ))}
+            </div>
+          )}
+          {filter === 'equipo' && (
+            <div className={styles.chips} role="tablist" aria-label="Equipo">
+              <button
+                onClick={() => setEquipoSub('')}
+                className={`${styles.filterChip} ${equipoSub === '' ? styles.filterChipActive : ''}`}
+                role="tab"
+                aria-selected={equipoSub === ''}
+              >
+                Todas
+              </button>
+              {areas.map(a => (
+                <button
+                  key={a.key}
+                  onClick={() => setEquipoSub(a.key)}
+                  className={`${styles.filterChip} ${equipoSub === a.key ? styles.filterChipActive : ''}`}
+                  role="tab"
+                  aria-selected={equipoSub === a.key}
+                  title={`${a.chats} charla${a.chats === 1 ? '' : 's'} · ${a.unread} mensaje${a.unread === 1 ? '' : 's'} sin leer`}
+                >
+                  {a.label}
+                  {a.unread > 0 && <em className={styles.filterChipCount}>{a.unread > 99 ? '99+' : a.unread}</em>}
                 </button>
               ))}
             </div>

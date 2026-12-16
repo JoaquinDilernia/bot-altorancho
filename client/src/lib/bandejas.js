@@ -97,3 +97,25 @@ export function byOldestWaiting(a, b) {
   const wb = waitingSinceMs(b) ?? Infinity;
   return wa - wb;
 }
+
+/**
+ * Pestaña Equipo (admin y Atención): charlas abiertas en manos de una persona,
+ * agrupadas por área/agente asignado, con los mensajes sin leer acumulados.
+ * Ordenadas por más mensajes sin leer.
+ */
+export function isTeamConv(conv) {
+  return !isClosed(conv) && !!conv?.humanMode && !!conv?.assignedTo;
+}
+
+export function teamAreas(conversations = [], nameMap = {}) {
+  const areas = new Map();
+  for (const c of conversations) {
+    if (!isTeamConv(c)) continue;
+    const key = c.assignedTo;
+    if (!areas.has(key)) areas.set(key, { key, label: nameMap[key] ?? key, chats: 0, unread: 0 });
+    const a = areas.get(key);
+    a.chats++;
+    a.unread += Number(c.unread) > 0 ? Number(c.unread) : 0;
+  }
+  return [...areas.values()].sort((x, y) => y.unread - x.unread || y.chats - x.chats || x.label.localeCompare(y.label));
+}

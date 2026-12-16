@@ -62,3 +62,22 @@ it('byOldestWaiting', () => {
   const c = { status: 'escalated', humanMode: true, escalatedAt: new Date(ar(15, 9)).toISOString(), firstAgentResponseAt: 1 };
   expect([a, c, b].sort(byOldestWaiting)).toEqual([b, a, c]);
 });
+
+import { teamAreas } from './bandejas.js';
+describe('teamAreas', () => {
+  it('agrupa por área asignada, suma sin leer y ordena por más acumulados', () => {
+    const convs = [
+      { status: 'escalated', humanMode: true, assignedTo: 'facturacion', unread: 3 },
+      { status: 'escalated', humanMode: true, assignedTo: 'facturacion', unread: 2 },
+      { status: 'escalated', humanMode: true, assignedTo: 'logistica', unread: 0 },
+      { status: 'escalated', humanMode: true, assignedTo: 'atencion', unread: 7 },
+      { status: 'resolved', humanMode: true, assignedTo: 'logistica', unread: 9 },
+      { status: 'bot', humanMode: false, assignedTo: null, unread: 4 },
+    ];
+    expect(teamAreas(convs, { facturacion: 'Facturación', atencion: 'Atención al cliente' })).toEqual([
+      { key: 'atencion', label: 'Atención al cliente', chats: 1, unread: 7 },
+      { key: 'facturacion', label: 'Facturación', chats: 2, unread: 5 },
+      { key: 'logistica', label: 'logistica', chats: 1, unread: 0 },
+    ]);
+  });
+});
