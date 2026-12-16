@@ -43,6 +43,10 @@ import { formatProductSheet, pickVariantSku, productName, variantLabel, stripPro
 import { findSimpliContext, buildSimpliInstructions, parseAnyEscalation, SIMPLI_ESCALATE_TO, SIMPLI_DEPT_NAME } from './simpliReply.js';
 import { transcribeAudio } from './transcription.service.js';
 import { downloadMetaMedia } from './meta.service.js';
+import admin from 'firebase-admin';
+import { isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS, RETURNS_TOOL_NAMES, RETURNS_FLOW_START_MESSAGE } from './returnsFlow.js';
+import { createReturnsToolRunner } from './returnsTool.js';
+import * as posReturns from './posReturns.js';
 
 // Captura números Odoo (S08121), TiendaNube (TN1999675391) y números puros.
 // El número puede venir con o sin "#" y en cualquier parte del mensaje — NO
@@ -296,6 +300,15 @@ async function handleMenuInteraction({ from, channel, interactiveId, conversatio
   // producto, motivo, etc.) — no hay que pedir datos ni derivar.
   if (interactiveId === 'menu_order_change') {
     await setMenuState(from, { pendingMenuTopic: null });
+    // Flujo nuevo (WEB_RETURNS_ENABLED): en vez del formulario se arranca la
+    // charla preguntando el canal en texto; lo que conteste lo sigue Claude
+    // con las tools de cambios (returnsFlow.js).
+    if (isReturnsFlowOn(from)) {
+      await appendMessage(from, { role: 'assistant', content: RETURNS_FLOW_START_MESSAGE });
+      await sendWhatsAppMessage(from, RETURNS_FLOW_START_MESSAGE)
+        .catch(err => console.error('[bot] Error enviando inicio del flujo de cambios:', err.message));
+      return true;
+    }
     await appendMessage(from, { role: 'assistant', content: CHANGE_FORM_MESSAGE });
     await sendWhatsAppMessage(from, CHANGE_FORM_MESSAGE)
       .catch(err => console.error('[bot] Error enviando formulario de cambios:', err.message));
@@ -675,7 +688,18 @@ async function processIncomingMessageInternal(msg) {
     return;
   }
 
-  if (type === 'video' || type === 'sticker') {
+  // Flujo de cambios y devoluciones (WEB_RETURNS_ENABLED, returnsFlow.js).
+  const returnsFlowOn = isReturnsFlowOn(from);
+  // Con el flujo prendido, los videos de WhatsApp se guardan con su mediaId
+  // (son evidencia de fallas y se suben a la solicitud) y Claude se entera
+  // de que llegó. Con el flujo apagado, igual que siempre.
+  let videoSaved = false;
+  if (type === 'video' && returnsFlowOn && channel === 'whatsapp' && mediaId) {
+    const videoContent = text?.trim() ? `[Video] ${text}` : '[Video recibido]';
+    await appendMessage(from, { role: 'user', content: videoContent, mediaType: 'video', mediaId, contactName, messageId, ...(replyTo && { replyTo }) });
+    text = videoContent;
+    videoSaved = true;
+  } else if (type === 'video' || type === 'sticker') {
     if (!text?.trim()) return;
   }
 
@@ -706,7 +730,7 @@ async function processIncomingMessageInternal(msg) {
     }
     const userContent = text?.trim() ? `[Imagen] ${text}` : '[Imagen recibida]';
     await appendMessage(from, { role: 'user', content: userContent, mediaType: 'image', mediaId: mediaId ?? null, ...storageField, contactName, messageId, ...(replyTo && { replyTo }) });
-  } else if (!audioSaved) {
+  } else if (!audioSaved && !videoSaved) {
     if (!text?.trim()) return;
     if (msg.replay) {
       // El mensaje ya está guardado (antes de la pregunta de entrada): se saca
@@ -767,7 +791,8 @@ async function processIncomingMessageInternal(msg) {
   let botReply;
   try {
     botReply = await generateBotResponse(text ?? '', history, {
-      extraInstructions: buildSimpliInstructions(simpliCtx),
+      extraInstructions: buildSimpliInstructions(simpliCtx) + (returnsFlowOn ? buildReturnsFlowInstructions() : ''),
+      ...(returnsFlowOn && { historyLimit: RETURNS_FLOW_HISTORY }),
       knowledgeBase,
       orderInfo: orderContext.orderInfo,
       orderRef: orderContext.orderRef,
@@ -779,8 +804,8 @@ async function processIncomingMessageInternal(msg) {
       botConfig,
       imageData,
       departments,
-      tools: BOT_TOOLS,
-      runTool: (name, input) => runBotTool(name, input, { contactId: from }),
+      tools: botToolsFor(from),
+      runTool: (name, input) => runBotTool(name, input, { contactId: from, channel }),
       isReopened: isRecent && history.length > 0,
     });
   } catch (err) {
@@ -923,7 +948,9 @@ export async function reprocessStuckConversation(from, { delayNote = null } = {}
   let customerContext = buildCustomerContext(customer);
   if (delayNote) customerContext = `${customerContext ?? ''}\n\n${delayNote}`.trim();
 
+  const returnsFlowOn = isReturnsFlowOn(from);
   const botReply = await generateBotResponse(text, history, {
+    ...(returnsFlowOn && { extraInstructions: buildReturnsFlowInstructions(), historyLimit: RETURNS_FLOW_HISTORY }),
     knowledgeBase,
     orderInfo: orderContext.orderInfo,
     orderRef: orderContext.orderRef,
@@ -935,8 +962,8 @@ export async function reprocessStuckConversation(from, { delayNote = null } = {}
     botConfig,
     imageData: null,
     departments,
-    tools: BOT_TOOLS,
-    runTool: (name, input) => runBotTool(name, input, { contactId: from }),
+    tools: botToolsFor(from),
+    runTool: (name, input) => runBotTool(name, input, { contactId: from, channel: 'whatsapp' }),
   });
 
   // Bandeja y crítico primero: el parser de derivación borra la línea entera del marcador.
@@ -1057,6 +1084,29 @@ export const STORE_STOCK_TOOL = {
 const BOT_TOOLS = [PRODUCT_SEARCH_TOOL, CART_TOOL, STORE_STOCK_TOOL];
 const TOOL_PRODUCT_LIMIT = 10;
 
+// Cambios y devoluciones: las tools solo se le ofrecen a Claude si el flujo
+// está prendido para ese contacto (WEB_RETURNS_ENABLED / _TEST_PHONES); si
+// no, la lista es exactamente la de siempre.
+const BOT_TOOLS_WITH_RETURNS = [...BOT_TOOLS, ...RETURNS_TOOLS];
+function botToolsFor(contactId) {
+  return isReturnsFlowOn(contactId) ? BOT_TOOLS_WITH_RETURNS : BOT_TOOLS;
+}
+// Mensajes de historial que ve Claude con el flujo prendido (default: 10).
+const RETURNS_FLOW_HISTORY = 30;
+
+const CONVERSATIONS = 'bot-altorancho_conversations';
+const runReturnsTool = createReturnsToolRunner({
+  client: posReturns,
+  getConversation: async (contactId) => {
+    const doc = await getDb().collection(CONVERSATIONS).doc(contactId).get();
+    return doc.exists ? doc.data() : {};
+  },
+  saveReturnRef: (contactId, fields) => getDb().collection(CONVERSATIONS).doc(contactId).update(fields),
+  addEvidenceIds: (contactId, ids) => getDb().collection(CONVERSATIONS).doc(contactId)
+    .update({ webReturnEvidenceIds: admin.firestore.FieldValue.arrayUnion(...ids) }),
+  downloadMedia: (mediaId) => downloadMetaMedia(mediaId),
+});
+
 // WhatsApp manda el mediaId; Instagram, una URL directa. null si no se pudo
 // transcribir o el audio vino vacío (el llamador cae al aviso de antes).
 async function transcribeIncomingAudio({ mediaId, mediaUrl }) {
@@ -1102,7 +1152,11 @@ async function runStoreStockTool(input) {
   return { resultado: web ? `${store}\n\n${web}` : store };
 }
 
-export async function runBotTool(name, input, { contactId = null } = {}) {
+export async function runBotTool(name, input, { contactId = null, channel = 'whatsapp' } = {}) {
+  if (RETURNS_TOOL_NAMES.has(name)) {
+    if (!isReturnsFlowOn(contactId)) return { error: `Herramienta desconocida: ${name}` };
+    return runReturnsTool(name, input, { contactId, channel });
+  }
   if (name === 'armar_carrito') return buildAndRecordCart(input?.productos, contactId);
   if (name === 'consultar_stock_locales') return runStoreStockTool(input);
   if (name !== 'buscar_productos') return { error: `Herramienta desconocida: ${name}` };

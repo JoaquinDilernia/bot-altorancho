@@ -1,0 +1,139 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { createReturnsToolRunner, returnKey } from './returnsTool.js';
+import { PosReturnsError } from './posReturns.js';
+
+const PHONE = '5491155550000';
+const PURCHASE = {
+  ref: '20610', date: '2026-12-01', late: false, customerName: 'Ana Pérez',
+  returnable: [{ purchaseLineId: 11, sku: 'SIL', name: 'Silla Tube Verde', available: 2, unitValue: 100 }],
+};
+
+function setup({ conv = {}, client = {}, media = {} } = {}) {
+  const calls = { find: [], web: [], local: [], upload: [], saved: [], evidenceIds: [] };
+  const deps = {
+    client: {
+      findPurchase: async (q) => { calls.find.push(q); return PURCHASE; },
+      createWebReturn: async (b) => { calls.web.push(b); return { id: 'r1', number: 'CW-000123', status: 'pendiente_aprobacion', duplicate: false }; },
+      createLocalReturn: async (b) => { calls.local.push(b); return { id: 'r2', number: 'CW-000124', status: 'pendiente_aprobacion', duplicate: false }; },
+      uploadEvidence: async (id, f) => { calls.upload.push({ id, ...f }); return { evidence: calls.upload.length }; },
+      ...client,
+    },
+    getConversation: async () => conv,
+    saveReturnRef: async (id, f) => { calls.saved.push({ id, ...f }); },
+    addEvidenceIds: async (id, ids) => { calls.evidenceIds.push(...ids); },
+    downloadMedia: async (mediaId) => media[mediaId] ?? { buffer: Buffer.from(`img-${mediaId}`), mimeType: 'image/jpeg' },
+    waitForEvidence: true,
+    now: () => new Date('2026-12-16T12:00:00Z'),
+    log: { info: () => {}, error: () => {} },
+  };
+  return { run: createReturnsToolRunner(deps), calls };
+}
+
+const webInput = {
+  canal_compra: 'web', numero_pedido: '20610', tipo: 'cambio', motivo: 'falla', detalle_motivo: 'Pata rota',
+  productos: [{ nombre: 'Silla Tube Verde', color: 'verde', cantidad: 1, motivo: 'pata rota' }],
+  reemplazo: [{ nombre: 'Silla Tube Verde', color: 'verde', cantidad: 1 }],
+  logistica: 'retiro_domicilio', direccion: 'Calle 123, San Isidro', nombre_cliente: 'Ana Pérez',
+};
+const ctx = { contactId: PHONE, channel: 'whatsapp' };
+
+test('buscar_compra_para_cambio: pasa teléfono y email, devuelve texto para Claude', async () => {
+  const { run, calls } = setup();
+  const out = await run('buscar_compra_para_cambio', { numero_pedido: '#20610', email: 'a@b.com' }, ctx);
+  assert.deepEqual(calls.find, [{ ref: '20610', phone: PHONE, email: 'a@b.com' }]);
+  assert.match(out.resultado, /purchaseLineId 11/);
+});
+
+test('buscar_compra_para_cambio: 403 pide email, 404 pide revisar el número, 5xx error', async () => {
+  const fail = (status) => setup({ client: { findPurchase: async () => { throw new PosReturnsError('x', { status, code: 'http' }); } } }).run;
+  assert.match((await fail(403)('buscar_compra_para_cambio', { numero_pedido: '1' }, ctx)).resultado, /email/);
+  assert.match((await fail(404)('buscar_compra_para_cambio', { numero_pedido: '1' }, ctx)).resultado, /No encontré/);
+  assert.match((await fail(500)('buscar_compra_para_cambio', { numero_pedido: '1' }, ctx)).error, /cambio_devolucion/);
+});
+
+test('registrar web: relee la compra, completa purchaseLineId, guarda la referencia y sube la evidencia del ciclo', async () => {
+  const conv = {
+    cycleStartedAt: new Date('2026-12-15T00:00:00Z'),
+    messages: [
+      { role: 'user', mediaType: 'image', mediaId: 'viejo', timestamp: new Date('2026-12-14T00:00:00Z') },
+      { role: 'user', mediaType: 'image', mediaId: 'f1', timestamp: new Date('2026-12-16T10:00:00Z') },
+      { role: 'user', mediaType: 'video', mediaId: 'v1', timestamp: new Date('2026-12-16T10:01:00Z') },
+      { role: 'user', mediaType: 'video', mediaId: 'v3gp', timestamp: new Date('2026-12-16T10:02:00Z') },
+    ],
+  };
+  const { run, calls } = setup({ conv, media: { v1: { buffer: Buffer.from('vid'), mimeType: 'video/mp4' }, v3gp: { buffer: Buffer.from('x'), mimeType: 'video/3gpp' } } });
+  const out = await run('registrar_cambio_devolucion', webInput, ctx);
+  assert.equal(calls.web.length, 1);
+  assert.equal(calls.web[0].returnLines[0].purchaseLineId, 11);
+  assert.equal(calls.web[0].tnNumber, '20610');
+  assert.equal(calls.web[0].priority, 'alta');
+  assert.deepEqual(calls.saved, [{ id: PHONE, webReturnId: 'r1', webReturnNumber: 'CW-000123', webReturnKey: 'web:20610', webReturnAt: new Date('2026-12-16T12:00:00Z') }]);
+  assert.deepEqual(calls.upload.map(u => [u.id, u.mimetype, Buffer.from(u.base64, 'base64').toString()]), [
+    ['r1', 'image/jpeg', 'img-f1'],
+    ['r1', 'video/mp4', 'vid'],
+  ]);
+  assert.deepEqual(calls.evidenceIds, ['f1', 'v1']);
+  assert.match(out.resultado, /CW-000123/);
+  assert.match(out.resultado, /No prometas/);
+  assert.equal(out.error, undefined);
+});
+
+test('registrar web: producto que no está en la compra → error para Claude, sin crear', async () => {
+  const { run, calls } = setup();
+  const out = await run('registrar_cambio_devolucion', { ...webInput, productos: [{ nombre: 'Lámpara', cantidad: 1 }] }, ctx);
+  assert.match(out.error, /No pude identificar "Lámpara"/);
+  assert.equal(calls.web.length, 0);
+});
+
+test('registrar web: error 400 del backend se le explica a Claude', async () => {
+  const { run } = setup({ client: { createWebReturn: async () => { throw new PosReturnsError('Sistema de cambios: Solo se puede devolver 1', { status: 400, code: 'http' }); } } });
+  const out = await run('registrar_cambio_devolucion', webInput, ctx);
+  assert.match(out.error, /no aceptó la solicitud: Sistema de cambios: Solo se puede devolver 1/);
+});
+
+test('registrar local: usa /local, Instagram no sube evidencia', async () => {
+  const conv = { messages: [{ role: 'user', mediaType: 'image', mediaId: 'f1', timestamp: new Date() }] };
+  const { run, calls } = setup({ conv });
+  const out = await run('registrar_cambio_devolucion', {
+    canal_compra: 'local', local_compra: 'Alcorta', tipo: 'cambio', motivo: 'disconformidad', detalle_motivo: 'No le gustó',
+    productos: [{ nombre: 'Lámpara Sol', cantidad: 1 }], reemplazo: [{ nombre: 'Lámpara Luna', cantidad: 1 }], nombre_cliente: 'Juan',
+  }, { contactId: 'ig-1', channel: 'instagram' });
+  assert.equal(calls.local.length, 1);
+  assert.equal(calls.local[0].phone, '');
+  assert.equal(calls.find.length, 0);
+  assert.equal(calls.upload.length, 0);
+  assert.match(out.resultado, /CW-000124/);
+});
+
+test('registrar dos veces en el mismo ciclo: no crea otra, solo sube fotos nuevas', async () => {
+  const conv = {
+    cycleStartedAt: new Date('2026-12-15T00:00:00Z'),
+    webReturnId: 'r1', webReturnNumber: 'CW-000123', webReturnKey: 'web:20610', webReturnAt: new Date('2026-12-16T11:00:00Z'),
+    webReturnEvidenceIds: ['f1'],
+    messages: [
+      { role: 'user', mediaType: 'image', mediaId: 'f1', timestamp: new Date('2026-12-16T10:00:00Z') },
+      { role: 'user', mediaType: 'image', mediaId: 'f2', timestamp: new Date('2026-12-16T11:30:00Z') },
+    ],
+  };
+  const { run, calls } = setup({ conv });
+  const out = await run('registrar_cambio_devolucion', webInput, ctx);
+  assert.equal(calls.web.length, 0);
+  assert.equal(calls.find.length, 0);
+  assert.deepEqual(calls.saved, []);
+  assert.deepEqual(calls.upload.map(u => u.id), ['r1']);
+  assert.deepEqual(calls.evidenceIds, ['f2']);
+  assert.match(out.resultado, /Ya había una solicitud abierta para esta charla: CW-000123/);
+});
+
+test('returnKey', () => {
+  assert.equal(returnKey({ canal_compra: 'web', numero_pedido: '#123' }), 'web:123');
+  assert.equal(returnKey({ canal_compra: 'web' }), null);
+  assert.equal(returnKey({ canal_compra: 'local' }), 'local');
+  assert.equal(returnKey({}), null);
+});
+
+test('tool desconocida', async () => {
+  const { run } = setup();
+  assert.match((await run('otra', {}, ctx)).error, /desconocida/);
+});
