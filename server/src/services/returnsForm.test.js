@@ -167,3 +167,24 @@ test('buscar compra sin formulario, por Instagram o si falla guardar: sigue por 
     assert.equal(turn.returnForm, undefined);
   }
 });
+
+test('no se manda otro formulario del mismo pedido si ya se mandó hace poco', async () => {
+  const now = Date.parse('2026-12-16T12:00:00Z');
+  const { formRecentlySent } = await import('./returnsForm.js');
+  assert.equal(formRecentlySent({ ref: '65602', sentAt: new Date(now - 60_000) }, '65602', now), true);
+  assert.equal(formRecentlySent({ ref: '65602', sentAt: new Date(now - 60_000), submittedAt: new Date() }, '65602', now), false);
+  assert.equal(formRecentlySent({ ref: '1', sentAt: new Date(now - 60_000) }, '65602', now), false);
+  assert.equal(formRecentlySent({ ref: '65602', sentAt: new Date(now - 3 * 3600_000) }, '65602', now), false);
+
+  const run = createReturnsToolRunner({
+    client: { findPurchase: async () => PURCHASE },
+    getConversation: async () => ({ returnForm: { ref: '65999', sentAt: new Date(now - 60_000) } }),
+    saveReturnRef: async () => {}, addEvidenceIds: async () => {}, downloadMedia: async () => ({}),
+    formFlowId: () => 'F1', saveReturnForm: async () => { throw new Error('no debería guardar'); },
+    now: () => new Date(now), log: { info: () => {}, error: () => {} },
+  });
+  const turn = {};
+  const out = await run('buscar_compra_para_cambio', { numero_pedido: '65999' }, { contactId: '549', channel: 'whatsapp', turn });
+  assert.match(out.resultado, /NO lo mandes de nuevo/);
+  assert.equal(turn.returnForm, undefined);
+});

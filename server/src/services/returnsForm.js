@@ -226,3 +226,12 @@ Para compras web hay un formulario de WhatsApp que junta todo de una vez. Apenas
 Cuando el cliente completa el formulario la solicitud se registra sola y le llega el número: no la registres vos de nuevo. Si en vez de completarlo te escribe los datos o tiene un problema con el formulario, seguí por el chat con el paso a paso de arriba.
 Compras en local: igual que siempre, por el chat.`;
 }
+
+// ¿Ya se mandó (hace menos de 2 horas) el formulario de este pedido y no se completó?
+export const FORM_RESEND_GAP_MS = 2 * 60 * 60 * 1000;
+export function formRecentlySent(form, ref, now = Date.now()) {
+  if (!form || form.submittedAt || str(form.ref) !== str(ref)) return false;
+  const at = form.sentAt;
+  const sent = at?.toMillis ? at.toMillis() : (at?._seconds != null ? at._seconds * 1000 : (at ? new Date(at).getTime() : NaN));
+  return Number.isFinite(sent) && now - sent < FORM_RESEND_GAP_MS;
+}

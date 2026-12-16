@@ -15,7 +15,7 @@ import {
   MAX_EVIDENCE_BYTES,
   toMillis,
 } from './returnsFlow.js';
-import { buildFormData, buildFormState, newFormToken, formSentToolResult } from './returnsForm.js';
+import { buildFormData, buildFormState, newFormToken, formSentToolResult, formRecentlySent } from './returnsForm.js';
 
 // Identifica "la misma solicitud" dentro de una charla: web + pedido, o local.
 export function returnKey(input = {}) {
@@ -106,6 +106,12 @@ export function createReturnsToolRunner(deps) {
       const flowId = channel === 'whatsapp' ? deps.formFlowId?.(contactId) : null;
       const data = flowId ? buildFormData(purchase, { contactName: ctx?.contactName }) : null;
       if (flowId && data && ctx?.turn) {
+        // Ya se le mandó el formulario de este pedido y no lo completó: no se
+        // manda otro (pasaba cuando validaba con el email y después mandaba el teléfono).
+        const conv = await readConversation(contactId);
+        if (formRecentlySent(conv.returnForm, ref, toMillis(deps.now?.() ?? new Date()))) {
+          return { resultado: `Ya le mandaste el formulario del pedido #${ref} hace un momento: NO lo mandes de nuevo. Recordale en una línea que toque el botón "Completar solicitud" del mensaje anterior.` };
+        }
         const token = newFormToken(ref, toMillis(deps.now?.() ?? new Date()));
         const state = buildFormState(purchase, { ref, email: input?.email, token, now: deps.now?.() ?? new Date() });
         try {
