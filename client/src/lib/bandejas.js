@@ -29,10 +29,15 @@ export function isClosed(conv) {
   return s === 'resolved' || s === 'bot_archived';
 }
 
-/** 'archived' | 'bot' | una clave de BANDEJA_LABELS. */
+// Derivadas a Facturación (ej. pagos sin retenciones): las atiende
+// Facturación desde Mis casos, no ocupan las bandejas de Atención.
+export const BILLING_DEPARTMENT = 'facturacion';
+
+/** 'archived' | 'bot' | 'facturacion' | una clave de BANDEJA_LABELS. */
 export function inboxOf(conv) {
   if (isClosed(conv)) return 'archived';
   if (!conv?.humanMode && conv?.status !== 'escalated') return 'bot';
+  if (conv?.assignedTo === BILLING_DEPARTMENT) return BILLING_DEPARTMENT;
   return BANDEJA_LABELS[conv?.bandeja] ? conv.bandeja : 'preventa';
 }
 
@@ -79,7 +84,7 @@ export function waitingSinceMs(conv) {
  * o lleva más de `criticalWaitHours` de horario de atención esperando.
  */
 export function isCritical(conv, cfg = {}, now = Date.now()) {
-  if (isClosed(conv)) return false;
+  if (isClosed(conv) || inboxOf(conv) === BILLING_DEPARTMENT) return false;
   if (conv?.critical) return true;
   const hours = Number(cfg.criticalWaitHours) > 0 ? Number(cfg.criticalWaitHours) : DEFAULT_CRITICAL_WAIT_HOURS;
   const since = waitingSinceMs(conv);

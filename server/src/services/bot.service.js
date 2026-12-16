@@ -5,6 +5,7 @@ import {
   isGateButton, readAnswer, nextGateStep, shouldAskGate, gateContextLine,
 } from './purchaseGate.js';
 import { persistRemoteMedia, readStoredMedia } from './mediaStore.js';
+import { isWithholdingRequest, BILLING_DEPARTMENT, BILLING_HANDOFF_MESSAGE } from './billingRoute.js';
 import { generateBotResponse } from './claude.service.js';
 import { getKnowledgeBasePrompt, getKnowledgeItemByTitle } from './knowledge.service.js';
 import {
@@ -615,6 +616,21 @@ async function processIncomingMessageInternal(msg) {
       await appendMessage(from, { role: 'user', content: text, contactName, messageId, ...(replyTo && { replyTo }) });
     }
     console.log(`[bot] humanMode activo para ${from} — bot silenciado`);
+    return;
+  }
+
+  // --- Pago sin retenciones → directo a Facturación (billingRoute.js) ---
+  if (type === 'text' && isWithholdingRequest(text)) {
+    if (!msg.replay) await appendMessage(from, { role: 'user', content: text, contactName, messageId, ...(replyTo && { replyTo }) });
+    await appendMessage(from, { role: 'assistant', content: BILLING_HANDOFF_MESSAGE });
+    const send = channel === 'instagram' ? sendInstagramMessage : sendWhatsAppMessage;
+    await send(from, BILLING_HANDOFF_MESSAGE).catch(err => console.error(`[bot] Error enviando a ${from}:`, err.message));
+    if (conversation.gate && conversation.gate.step !== 'done') await setGate(from, { step: 'done', bandeja: null, pendingText: null }).catch(() => {});
+    await dispatchConversation(from, {
+      status: 'escalated', humanMode: true, assignedTo: BILLING_DEPARTMENT,
+      escalationReason: 'pago', escalationDetail: 'Pago por transferencia sin retenciones', bandeja: 'preventa',
+    });
+    console.log(`[bot] ${from}: pago sin retenciones → Facturación`);
     return;
   }
 

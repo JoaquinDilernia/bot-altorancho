@@ -10,6 +10,8 @@ describe('inboxOf', () => {
     expect(inboxOf({ status: 'bot', humanMode: false })).toBe('bot');
     expect(inboxOf({ status: 'resolved', humanMode: true })).toBe('archived');
     expect(inboxOf({ status: 'escalated', humanMode: true, bandeja: 'postventa_recibio' })).toBe('postventa_recibio');
+    expect(inboxOf({ status: 'escalated', humanMode: true, bandeja: 'preventa', assignedTo: 'facturacion' })).toBe('facturacion');
+    expect(isCritical({ status: 'escalated', humanMode: true, assignedTo: 'facturacion', critical: true })).toBe(false);
     expect(inboxOf({ status: 'escalated', humanMode: true })).toBe('preventa');
     expect(inboxOf({ status: 'escalated', humanMode: true, bandeja: 'raro' })).toBe('preventa');
   });
