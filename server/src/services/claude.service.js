@@ -174,13 +174,15 @@ export async function generateConversationSummary(messages) {
 }
 
 export async function generateBotResponse(userMessage, conversationHistory, context = {}) {
-  const { knowledgeBase = '', orderInfo = null, orderRef = null, stockInfo = null, productInfo = null, customerContext = null, availableLabels = [], customerTags = [], botConfig = {}, imageData = null, departments = [], tools = [], runTool = null, extraInstructions = '' } = context;
+  const { knowledgeBase = '', orderInfo = null, orderRef = null, stockInfo = null, productInfo = null, customerContext = null, availableLabels = [], customerTags = [], botConfig = {}, imageData = null, departments = [], tools = [], runTool = null, extraInstructions = '', historyLimit = 10 } = context;
 
   const systemContent = buildSystemPrompt(botConfig, knowledgeBase, orderInfo, orderRef, stockInfo, productInfo, customerContext, availableLabels, departments, customerTags, tools.length > 0);
   // Instrucciones por mensaje (ej: respuesta a una notificación de
   // SimpliRoute) — van al bloque variable para no romper el caché.
   if (extraInstructions) systemContent[1].text += extraInstructions;
-  const messages = buildMessages(conversationHistory, userMessage, imageData);
+  // historyLimit: 10 por defecto; el flujo de cambios pide más para no
+  // perder datos que el cliente ya dio (nombre, pedido, productos).
+  const messages = buildMessages(conversationHistory, userMessage, imageData, historyLimit);
 
   // Loop de tool-use (mismo patrón que ENTRENO/Selvaggio): mientras Claude
   // pida tools, se ejecutan y se le devuelven los resultados. El turno del
@@ -368,10 +370,10 @@ IMPORTANTE — Local Alcorta:
   ];
 }
 
-function buildMessages(conversationHistory, newMessage, imageData = null) {
+function buildMessages(conversationHistory, newMessage, imageData = null, historyLimit = 10) {
   const messages = [];
   if (conversationHistory?.length) {
-    const recent = conversationHistory.slice(-10);
+    const recent = conversationHistory.slice(-historyLimit);
     for (const msg of recent) {
       const role = msg.role === 'user' ? 'user' : 'assistant';
       const content = msg.transcript ? `[Audio transcripto] ${msg.transcript}` : msg.content;
