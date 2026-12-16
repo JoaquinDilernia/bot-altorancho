@@ -343,12 +343,15 @@ export function toMillis(v) {
   return Number.isFinite(t) ? t : null;
 }
 
-// Fotos y videos del cliente en el ciclo actual de la charla (desde
-// cycleStartedAt; si no hay, los últimos 7 días) que tengan mediaId de
+// Fotos y videos del cliente en la charla actual (desde cycleStartedAt) o en
+// los últimos 7 días que tengan mediaId de
 // WhatsApp (o copia propia en storagePath, Instagram) y no se hayan subido ya.
 // Los más recientes, hasta `max`.
 export function pickEvidenceMessages(messages = [], { cycleStartedAt = null, alreadyUploaded = [], max = MAX_EVIDENCE_FILES, now = Date.now() } = {}) {
-  const since = toMillis(cycleStartedAt) ?? (now - FALLBACK_WINDOW_MS);
+  // Desde el inicio de la charla actual o los últimos 7 días, lo que sea más
+  // antiguo: a veces mandan las fotos un día y reabren la charla otro.
+  const cycle = toMillis(cycleStartedAt);
+  const since = Math.min(cycle ?? Infinity, now - FALLBACK_WINDOW_MS);
   const done = new Set((alreadyUploaded ?? []).map(String));
   const seen = new Set();
   const picked = [];

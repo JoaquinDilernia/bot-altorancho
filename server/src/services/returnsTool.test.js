@@ -57,7 +57,7 @@ test('registrar web: relee la compra, completa purchaseLineId, guarda la referen
   const conv = {
     cycleStartedAt: new Date('2026-12-15T00:00:00Z'),
     messages: [
-      { role: 'user', mediaType: 'image', mediaId: 'viejo', timestamp: new Date('2026-12-14T00:00:00Z') },
+      { role: 'user', mediaType: 'image', mediaId: 'viejo', timestamp: new Date('2026-12-01T00:00:00Z') },
       { role: 'user', mediaType: 'image', mediaId: 'f1', timestamp: new Date('2026-12-16T10:00:00Z') },
       { role: 'user', mediaType: 'video', mediaId: 'v1', timestamp: new Date('2026-12-16T10:01:00Z') },
       { role: 'user', mediaType: 'video', mediaId: 'v3gp', timestamp: new Date('2026-12-16T10:02:00Z') },

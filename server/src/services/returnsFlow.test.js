@@ -164,6 +164,9 @@ test('evidencia: solo fotos/videos del ciclo con mediaId, sin repetir, máximo 1
   // Sin cycleStartedAt: últimos 7 días
   const now = Date.parse('2026-12-16T00:00:00Z');
   assert.deepEqual(pickEvidenceMessages(messages, { now }).map(p => p.mediaId), ['a', 'v', 'done']);
+  // Charla reabierta hoy: las fotos de hace 2 días también cuentan
+  const reopened = pickEvidenceMessages([{ role: 'user', mediaType: 'image', storagePath: 'ig/x.jpg', timestamp: new Date('2026-12-14T18:00:00Z') }], { cycleStartedAt: new Date('2026-12-16T15:00:00Z'), now: Date.parse('2026-12-16T16:00:00Z') });
+  assert.deepEqual(reopened.map(p => p.mediaId), ['storage:ig/x.jpg']);
 });
 
 test('mime de evidencia', () => {
