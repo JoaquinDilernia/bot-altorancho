@@ -50,7 +50,7 @@ import * as posReturns from './posReturns.js';
 import {
   returnsFormFlowId, RETURNS_FORM_SCREEN, RETURNS_FORM_CTA, RETURNS_FORM_START_MESSAGE, buildReturnsFormInstructions,
   formResponseToToolInput, formSummaryForHistory, buildFormDoneMessage, FORM_ERROR_MESSAGE,
-  isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS,
+  isAwaitingEvidence, evidenceAckMessage, EVIDENCE_WINDOW_MS, isInPersonChoice, inPersonMessage,
 } from './returnsForm.js';
 
 // Captura números Odoo (S08121), TiendaNube (TN1999675391) y números puros.
@@ -1173,6 +1173,14 @@ async function handleReturnsFormReply({ from, msg, conversation, contactName, me
   }
   const ref = getDb().collection(CONVERSATIONS).doc(from);
   await ref.update({ 'returnForm.submittedAt': new Date() });
+
+  // Va al local: lo resuelve el local en su caja, no se registra nada.
+  if (isInPersonChoice(resp)) {
+    await appendMessage(from, { role: 'user', content: `[Formulario de cambios] Pedido #${form.ref}: prefiere resolverlo en un local`, contactName, messageId });
+    await replyAndSave(from, inPersonMessage(resp));
+    console.log(`[returns] ${from}: eligió ir al local, no se registra`);
+    return;
+  }
 
   let input;
   try {

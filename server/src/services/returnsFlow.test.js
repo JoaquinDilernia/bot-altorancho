@@ -57,7 +57,7 @@ test('tools: nombres y esquemas', () => {
   assert.deepEqual(RETURNS_TOOLS.map(t => t.name), ['buscar_compra_para_cambio', 'registrar_cambio_devolucion']);
   const reg = RETURNS_TOOLS[1].input_schema;
   assert.deepEqual(reg.properties.canal_compra.enum, ['web', 'local']);
-  assert.deepEqual(reg.properties.logistica.enum, ['retiro_domicilio', 'envio_cliente', 'derivado_local']);
+  assert.deepEqual(reg.properties.logistica.enum, ['retiro_domicilio', 'envio_cliente']);
   assert.deepEqual(reg.properties.prioridad.enum, ['critica', 'alta', 'normal']);
   for (const t of RETURNS_TOOLS) JSON.stringify(t); // serializable
 });
@@ -103,13 +103,13 @@ test('cuerpo web: validaciones legibles', () => {
 test('cuerpo web: devolución sin reemplazo, Instagram sin teléfono, disconformidad paga el cliente', () => {
   const body = buildWebReturnBody({
     ...webInput, tipo: 'devolucion', motivo: 'disconformidad', reemplazo: [{ nombre: 'Otra', cantidad: 1 }],
-    logistica: 'derivado_local', direccion: '', notas: '', zona: 'interior',
+    logistica: 'envio_cliente', direccion: '', notas: '', zona: 'interior',
   }, { contactId: 'ig-123', channel: 'instagram' });
   assert.deepEqual(body.requestedNewLines, []);
   assert.equal(body.phone, '');
   assert.equal(body.customer.phone, '');
   assert.equal(body.customer.zone, 'interior');
-  assert.deepEqual(body.logistics, { mode: 'derivado_local', payer: 'cliente' });
+  assert.deepEqual(body.logistics, { mode: 'envio_cliente', payer: 'cliente' });
   assert.equal(body.priority, 'normal');
   assert.equal(body.reasonNote, 'Llegó con una pata rota');
 });
@@ -155,7 +155,7 @@ test('prioridad y logística', () => {
   assert.equal(resolvePriority('CRITICA', 'disconformidad'), 'critica');
   assert.equal(resolvePriority('urgente', 'disconformidad'), 'normal');
   assert.deepEqual(logisticsFor('envio_cliente', 'falla'), { mode: 'envio_cliente', payer: 'cliente' });
-  assert.deepEqual(logisticsFor('derivado_local', 'falla'), { mode: 'derivado_local', payer: 'altorancho' });
+  assert.throws(() => logisticsFor('derivado_local', 'falla'), /no se registra nada/);
   assert.equal(normalizeOrderRef(' #20 610 '), '20610');
 });
 

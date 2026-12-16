@@ -108,18 +108,22 @@ export function formResponseToToolInput(response = {}, form = {}, { contactName 
   if (!productos.length) throw new ReturnsInputError('El formulario no trajo productos de la compra.');
   const detalle = str(r.detalle) || (motivo === 'falla' ? 'Falla (sin detalle)' : 'Disconformidad (sin detalle)');
 
-  let logistica;
-  if (motivo === 'falla') logistica = 'retiro_domicilio';
-  else if (tipo === 'devolucion') logistica = 'derivado_local';
-  else logistica = ['derivado_local', 'envio_cliente'].includes(str(r.logistica)) ? str(r.logistica) : 'derivado_local';
+  // Si va al local no se registra nada (lo resuelve el local en su caja):
+  // eso se ve antes con isInPersonChoice. Acá solo lo que es 100% online.
+  const logistica = motivo === 'falla' ? 'retiro_domicilio' : 'envio_cliente';
+  const notes = [];
+  let direccion = str(r.direccion);
+  if (logistica === 'retiro_domicilio' && !direccion) {
+    direccion = 'A confirmar con el cliente';
+    notes.push('No cargó la dirección para el retiro: hay que pedírsela.');
+  }
 
   let reemplazo = [];
-  let notas = '';
   if (tipo === 'cambio') {
     if (str(r.reemplazo) === 'otro') {
       const quiere = str(r.reemplazo_detalle);
       reemplazo = [{ nombre: quiere || 'Otro producto (a definir con el cliente)', cantidad: 1 }];
-      if (!quiere) notas = 'Pidió otro producto pero no dijo cuál: hay que preguntarle.';
+      if (!quiere) notes.push('Pidió otro producto pero no dijo cuál: hay que preguntarle.');
     } else {
       // El mismo producto: nombre exacto de la compra → el backend lo carga solo.
       reemplazo = productos.map(p => ({ nombre: p.nombre, cantidad: p.cantidad }));
@@ -136,10 +140,23 @@ export function formResponseToToolInput(response = {}, form = {}, { contactName 
     productos: productos.map(p => ({ ...p, motivo: detalle })),
     reemplazo,
     logistica,
-    direccion: str(r.direccion),
+    direccion,
     nombre_cliente: str(r.nombre) || str(form.nombre) || str(contactName) || 'Cliente',
-    ...(notas && { notas }),
+    ...(notes.length && { notas: notes.join(' ') }),
   };
+}
+
+// Eligió ir al local: no se registra nada, el local lo resuelve en su caja.
+export function isInPersonChoice(response = {}) {
+  const motivo = str(response?.motivo);
+  const choice = motivo === 'falla' ? str(response?.logistica_falla) : str(response?.logistica);
+  return choice === 'presencial';
+}
+
+export function inPersonMessage(response = {}) {
+  const first = str(response?.nombre).split(/\s+/)[0];
+  const hi = first ? `¡Perfecto, ${first}!` : '¡Perfecto!';
+  return `${hi} Acercate con el producto a ${CHANGE_LOCALS.replace(/ y /, ' o ')} y lo resuelven ahí mismo. Llevá el número de pedido a mano. No hace falta que cargues nada más por acá.`;
 }
 
 export function formSummaryForHistory(input = {}) {
@@ -165,12 +182,9 @@ export function buildFormDoneMessage({ number, input = {}, duplicate = false } =
   let how = '';
   if (input.motivo === 'falla') {
     how = '\n\n📸 Mandanos por acá fotos o un video donde se vea el problema, así lo sumamos a tu solicitud.';
-  } else if (input.logistica === 'envio_cliente') {
-    how = `\n\nCuando el equipo la apruebe, lo enviás a ${CUSTOMER_SHIPPING_ADDRESS} (el envío queda a tu cargo).`;
-  } else if (input.tipo === 'devolucion') {
-    how = `\n\nCuando el equipo la apruebe, lo entregás en el local de ${CUSTOMER_SHIPPING_ADDRESS}. El reintegro se gestiona después, online.`;
   } else {
-    how = `\n\nCuando el equipo la apruebe, lo podés llevar a ${CHANGE_LOCALS}.`;
+    const after = input.tipo === 'devolucion' ? ' Cuando llega, se gestiona el reintegro online.' : '';
+    how = `\n\nCuando el equipo la apruebe, lo enviás a ${CUSTOMER_SHIPPING_ADDRESS} (el envío queda a tu cargo).${after}`;
   }
   return `${head}${how}\n\nEl equipo la revisa y te escribe por acá.`;
 }

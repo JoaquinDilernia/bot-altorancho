@@ -72,13 +72,17 @@ Compra en LOCAL:
 - Si compró en ${CHANGE_LOCALS}: decile que se acerque al local donde compró con el producto (direcciones y horarios, de la información de la tienda). En ese caso no registres nada.
 - Si compró en Alcorta, o si te dice que realmente no puede ir al local, registralo igual como cambio de local (canal_compra "local") con local_compra y el motivo por el que no puede ir (motivo_no_puede_ir_al_local; si compró en Alcorta, poné eso como motivo si no hay otro).
 
-Compra WEB — CAMBIO:
-- Por disconformidad: puede llevar el producto a ${CHANGE_LOCALS} (logistica "derivado_local"); si no puede, lo envía a ${CUSTOMER_SHIPPING_ADDRESS} (logistica "envio_cliente"), con el envío a su cargo.
+Compra WEB — EN PERSONA O ONLINE:
+- Si el cliente prefiere hacerlo en persona, que se acerque con el producto a ${CHANGE_LOCALS}: el local lo resuelve ahí mismo en su caja (cambio o devolución). En ese caso NO registres nada. Vale para cualquier motivo, también fallas.
+- Lo que registrás es solo lo que se gestiona 100% online, sin ir al local:
+
+Compra WEB — CAMBIO online:
+- Por disconformidad: lo envía a ${CUSTOMER_SHIPPING_ADDRESS} (logistica "envio_cliente"), con el envío a su cargo.
 - Por falla o error de Alto Rancho: Alto Rancho coordina el retiro y la entrega del reemplazo, sin costo para el cliente (logistica "retiro_domicilio"). Pedí la dirección completa.
 
-Compra WEB — DEVOLUCIÓN:
+Compra WEB — DEVOLUCIÓN online:
 - Solo compras web, dentro de los 30 días hábiles desde que recibió el pedido. Si está fuera de plazo NO lo rechaces: registralo igual y avisale que lo evalúa el equipo.
-- Por disconformidad: lo entrega en el local de San Isidro (logistica "derivado_local") y después se gestiona el reintegro online. El dinero no se devuelve en el momento en el local.
+- Por disconformidad: lo envía a ${CUSTOMER_SHIPPING_ADDRESS} (logistica "envio_cliente"), con el envío a su cargo, y el reintegro se gestiona online cuando llega.
 - Por falla: Alto Rancho coordina el retiro (logistica "retiro_domicilio"). Pedí la dirección completa.
 
 Datos obligatorios:
@@ -150,7 +154,7 @@ export const REGISTER_RETURN_TOOL = {
         },
       },
       reemplazo: { type: 'array', description: 'Si es cambio: lo que quiere a cambio. Si es el mismo producto que devuelve (típico en una falla), copiá el nombre exacto como figura en la compra, así el reemplazo queda cargado solo.', items: LINE_ITEM },
-      logistica: { type: 'string', enum: ['retiro_domicilio', 'envio_cliente', 'derivado_local'], description: 'Solo compras web' },
+      logistica: { type: 'string', enum: ['retiro_domicilio', 'envio_cliente'], description: 'Solo compras web y solo lo que se gestiona online (si va al local, no se registra)' },
       direccion: { type: 'string', description: 'Dirección completa (obligatoria si logistica es "retiro_domicilio")' },
       zona: { type: 'string', enum: ['amba', 'interior'], description: 'AMBA o interior del país (por defecto amba)' },
       nombre_cliente: { type: 'string', description: 'Nombre y apellido' },
@@ -193,8 +197,11 @@ export function resolvePriority(prioridad, motivo) {
 
 export function logisticsFor(mode, motivo) {
   const m = str(mode);
-  if (!['retiro_domicilio', 'envio_cliente', 'derivado_local'].includes(m)) {
-    throw new ReturnsInputError('Falta la logística: "retiro_domicilio" (falla, retira Alto Rancho), "envio_cliente" (lo envía el cliente) o "derivado_local" (lo lleva al local).');
+  if (m === 'derivado_local') {
+    throw new ReturnsInputError(`Si el cliente lleva el producto al local, no se registra nada: el local lo resuelve en su caja. Indicale que se acerque a ${CHANGE_LOCALS}.`);
+  }
+  if (!['retiro_domicilio', 'envio_cliente'].includes(m)) {
+    throw new ReturnsInputError('Falta la logística: "retiro_domicilio" (falla, retira Alto Rancho) o "envio_cliente" (lo envía el cliente por correo).');
   }
   const payer = m === 'retiro_domicilio' ? 'altorancho'
     : m === 'envio_cliente' ? 'cliente'

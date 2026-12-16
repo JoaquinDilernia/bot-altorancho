@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import {
   buildFormOptions, buildFormData, buildFormState, groupSelected, formResponseToToolInput,
   buildFormDoneMessage, isAwaitingEvidence, returnsFormFlowId, formSummaryForHistory, MAX_FORM_OPTIONS,
+  isInPersonChoice, inPersonMessage,
 } from './returnsForm.js';
 import { buildWebReturnBody, matchPurchaseLines } from './returnsFlow.js';
 import { createReturnsToolRunner } from './returnsTool.js';
@@ -68,16 +69,28 @@ test('falla + mismo producto → retiro a domicilio y reemplazo con el nombre ex
   assert.match(formSummaryForHistory(input), /Pedido #65999/);
 });
 
-test('disconformidad: devolución va al local; cambio respeta lo elegido; otro producto sin detalle deja nota', () => {
+test('disconformidad online: siempre por correo; otro producto sin detalle deja nota', () => {
   const dev = formResponseToToolInput({ productos: ['300#1'], tipo: 'devolucion', motivo: 'disconformidad', detalle: 'No me gustó', logistica: 'envio_cliente', nombre: 'Ana' }, FORM);
-  assert.equal(dev.logistica, 'derivado_local');
+  assert.equal(dev.logistica, 'envio_cliente');
   assert.deepEqual(dev.reemplazo, []);
   const cam = formResponseToToolInput({ productos: ['300#1'], tipo: 'cambio', motivo: 'disconformidad', detalle: 'Color', logistica: 'envio_cliente', reemplazo: 'otro', reemplazo_detalle: 'Silla Tube negra x1', nombre: 'Ana' }, FORM);
-  assert.equal(cam.logistica, 'envio_cliente');
   assert.deepEqual(cam.reemplazo, [{ nombre: 'Silla Tube negra x1', cantidad: 1 }]);
   const otro = formResponseToToolInput({ productos: ['300#1'], tipo: 'cambio', motivo: 'disconformidad', detalle: 'x', reemplazo: 'otro', nombre: 'Ana' }, FORM);
   assert.match(otro.notas, /no dijo cuál/);
-  assert.equal(otro.logistica, 'derivado_local');
+});
+
+test('falla con retiro sin dirección: se registra y queda la nota para pedirla', () => {
+  const i = formResponseToToolInput({ productos: ['257572#1'], tipo: 'cambio', motivo: 'falla', detalle: 'x', logistica_falla: 'retiro_domicilio', reemplazo: 'mismo', direccion: '' }, FORM);
+  assert.equal(i.direccion, 'A confirmar con el cliente');
+  assert.match(i.notas, /dirección/);
+});
+
+test('ir al local: se detecta por motivo y no se registra', () => {
+  assert.equal(isInPersonChoice({ motivo: 'falla', logistica_falla: 'presencial' }), true);
+  assert.equal(isInPersonChoice({ motivo: 'falla', logistica_falla: 'retiro_domicilio', logistica: 'presencial' }), false);
+  assert.equal(isInPersonChoice({ motivo: 'disconformidad', logistica: 'presencial' }), true);
+  assert.equal(isInPersonChoice({ motivo: 'disconformidad', logistica: 'envio_cliente' }), false);
+  assert.match(inPersonMessage({ nombre: 'Malena Ducrey' }), /¡Perfecto, Malena! Acercate con el producto a San Isidro \(Las Lomas\) y Belgrano/);
 });
 
 test('respuesta incompleta → error', () => {
