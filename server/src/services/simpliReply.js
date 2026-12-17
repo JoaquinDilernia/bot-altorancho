@@ -21,6 +21,8 @@ const TEMPLATES = {
 };
 
 const TEMPLATE_RE = /^\[Plantilla: ([\w-]+)\](?: pedido #(\S+))?/;
+// Avisos masivos que manda Logística a mano (logisticsBroadcast.js:chatLogLine).
+const LOGISTICS_RE = /^\[Aviso logística: ([\w-]+)\](?: pedido #(\S+))? — ([\s\S]*)/;
 
 function toMs(ts) {
   if (!ts) return null;
@@ -42,7 +44,15 @@ export function findSimpliContext(history = [], now = Date.now()) {
   for (let i = history.length - 1; i >= 0; i--) {
     const m = history[i];
     if (m?.role !== 'admin') continue;
-    const match = TEMPLATE_RE.exec(String(m.content ?? ''));
+    const content = String(m.content ?? '');
+    const logistics = LOGISTICS_RE.exec(content);
+    if (logistics) {
+      const sentAt = toMs(m.timestamp);
+      if (sentAt != null && now - sentAt > MAX_AGE_MS) return null;
+      const text = logistics[3].trim().slice(0, 600);
+      return { templateName: logistics[1], orderNumber: logistics[2] ?? null, meaning: `logística le avisó: "${text}"`, noticeText: text };
+    }
+    const match = TEMPLATE_RE.exec(content);
     if (!match) return null; // un agente escribió después de la plantilla
     const meaning = TEMPLATES[match[1]];
     if (!meaning) return null; // la última plantilla no es de SimpliRoute
@@ -57,7 +67,7 @@ export function buildSimpliInstructions(ctx) {
   if (!ctx) return '';
   const pedido = ctx.orderNumber ? ` (pedido #${ctx.orderNumber})` : '';
   return `\n\n--- EL CLIENTE RESPONDE A UNA NOTIFICACIÓN DE LOGÍSTICA ---
-Le mandamos un aviso automático de que ${ctx.meaning}${pedido}. Lo que escribe ahora es la respuesta a ese aviso. Decidí así:
+Le mandamos ${ctx.noticeText ? `un aviso de logística que decía: "${ctx.noticeText}"` : `un aviso automático de que ${ctx.meaning}`}${pedido}. Lo que escribe ahora es la respuesta a ese aviso. Decidí así:
 - Si solo agradece, confirma, saluda o dice que ya lo recibió/retiró, sin pedir nada (ej: "gracias", "ok", "perfecto", "genial", "dale", "ya llegó"): respondé breve y cordial y agregá [CERRAR] en una línea aparte.
 - Si plantea CUALQUIER cosa que necesite que logística haga algo (cambiar día u horario, que no va a haber nadie, dejarlo en portería/seguridad o con otra persona, cambiar la dirección, que no le llegó, que llegó dañado o incompleto, que quiere coordinar, cualquier problema): decile que se lo pasás al equipo de logística, repetí en tu mensaje el dato que te dio para que quede registrado, y agregá [ESCALAR_LOGISTICA] en una línea aparte. En este caso usá SIEMPRE ese marcador, no otro.
 - Si es una pregunta que podés contestar con la información que tenés (estado del pedido, datos de la tienda), contestala sin derivar.`;

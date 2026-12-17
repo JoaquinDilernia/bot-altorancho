@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { authFetch, BASE_URL } from '../lib/api';
 import styles from './SimpliRouteHistory.module.css';
+import LogisticsBroadcasts from '../components/SimpliRoute/LogisticsBroadcasts';
 
 const EVENT_LABELS = {
   scheduled: 'Programado',
@@ -18,6 +19,7 @@ export default function SimpliRouteHistory() {
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(false);
   const [error, setError]     = useState('');
+  const [tab, setTab]         = useState('history'); // 'history' | 'broadcasts'
 
   useEffect(() => { load(); }, []);
 
@@ -40,14 +42,25 @@ export default function SimpliRouteHistory() {
     <div className={styles.page}>
       <header className={styles.header}>
         <div>
-          <h1 className={styles.title}>Historial SimpliRoute</h1>
-          <p className={styles.subtitle}>Envíos automáticos disparados por SimpliRoute (programado / en ruta / entregado / no entregado)</p>
+          <h1 className={styles.title}>SimpliRoute</h1>
+          <p className={styles.subtitle}>{tab === 'history'
+            ? 'Envíos automáticos disparados por SimpliRoute (programado / en ruta / entregado / no entregado)'
+            : 'Avisos de WhatsApp a un listado de teléfonos (ej: una tanda que no se pudo entregar)'}</p>
+          <div className={styles.tabs} role="tablist">
+            <button role="tab" aria-selected={tab === 'history'} className={tab === 'history' ? styles.tabActive : styles.tab} onClick={() => setTab('history')}>Historial automático</button>
+            <button role="tab" aria-selected={tab === 'broadcasts'} className={tab === 'broadcasts' ? styles.tabActive : styles.tab} onClick={() => setTab('broadcasts')}>Avisos masivos</button>
+          </div>
         </div>
-        <button className={styles.btnFetch} onClick={load} disabled={loading}>
-          {loading ? 'Actualizando…' : '↻ Actualizar'}
-        </button>
+        {tab === 'history' && (
+          <button className={styles.btnFetch} onClick={load} disabled={loading}>
+            {loading ? 'Actualizando…' : '↻ Actualizar'}
+          </button>
+        )}
       </header>
 
+      {tab === 'broadcasts' ? (
+        <div className={styles.area}><LogisticsBroadcasts /></div>
+      ) : (<>
       {error && (
         <div className={styles.errorRow}>
           <div className={styles.errorBanner}>{error}</div>
@@ -110,6 +123,7 @@ export default function SimpliRouteHistory() {
           </div>
         )}
       </div>
+      </>)}
     </div>
   );
 }

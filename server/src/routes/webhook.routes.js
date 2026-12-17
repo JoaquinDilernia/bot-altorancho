@@ -9,6 +9,7 @@ import {
 import { processIncomingMessage } from '../services/bot.service.js';
 import { updateMessageStatusByWaMsgId } from '../services/conversation.service.js';
 import { updateCampaignSendStatusByWaMsgId } from '../services/campaign.service.js';
+import { updateLogisticsSendStatusByWaMsgId } from '../services/logisticsBroadcast.service.js';
 import { toWaContactId } from '../services/phone.js';
 
 const router = Router();
@@ -86,6 +87,9 @@ router.post('/', async (req, res) => {
           );
           updateCampaignSendStatusByWaMsgId(waMsgId, mapped).catch(err =>
             console.error('[webhook] Error actualizando estado de difusión:', err.message)
+          );
+          updateLogisticsSendStatusByWaMsgId(waMsgId, mapped).catch(err =>
+            console.error('[webhook] Error actualizando estado de aviso de logística:', err.message)
           );
         }
         return;

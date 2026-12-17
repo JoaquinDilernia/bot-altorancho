@@ -49,6 +49,23 @@
 .btnFetch:hover:not(:disabled) { background: var(--color-primary-dark); }
 .btnFetch:disabled { opacity: 0.5; cursor: not-allowed; }
 
+/* ---- Pestañas ---- */
+.tabs { display: flex; gap: var(--space-1); margin-top: var(--space-3); }
+.tab,
+.tabActive {
+  height: 32px;
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid var(--color-border);
+  transition: background var(--transition-fast);
+}
+.tab { background: var(--color-surface); color: var(--color-text-muted); }
+.tab:hover { background: var(--color-surface-hover); color: var(--color-text); }
+.tabActive { background: var(--color-primary-bg); color: var(--color-primary); border-color: var(--color-primary); }
+
 /* ---- Error banner ---- */
 .errorRow {
   padding: var(--space-3) var(--space-8) 0;

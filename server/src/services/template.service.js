@@ -23,7 +23,7 @@ export async function getAllTemplates() {
 
 export async function createTemplate({
   name, displayName, bodyText, language, category, params,
-  header = null, button = null, bodyExamples = null, varOrder = null, linkMode = null, strict = false,
+  header = null, button = null, bodyExamples = null, varOrder = null, linkMode = null, strict = false, origin = null,
 }) {
   const cleanName = name.trim();
   const cleanLanguage = language?.trim() || 'es_AR';
@@ -71,6 +71,8 @@ export async function createTemplate({
     button: button ? { text: button.text, urlBase: button.urlBase } : null,
     varOrder: varOrder ?? null,
     linkMode: linkMode ?? null,
+    // 'logistica' = creada desde Avisos masivos (SimpliRoute), con sus propios datos
+    origin: origin ?? null,
     metaStatus,
     metaSubmitError: metaSubmitError ?? null,
     rejectedReason: null,

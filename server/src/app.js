@@ -22,6 +22,7 @@ import { initFirebase } from './services/firebase.service.js';
 import departmentRoutes from './routes/department.routes.js';
 import notificationsRoutes from './routes/notifications.routes.js';
 import campaignRoutes from './routes/campaign.routes.js';
+import logisticsBroadcastRoutes from './routes/logisticsBroadcast.routes.js';
 import redirectRoutes from './routes/redirect.routes.js';
 import { seedAgentsIfNeeded } from './services/auth.service.js';
 import { seedDepartmentsIfNeeded } from './services/department.service.js';
@@ -105,7 +106,8 @@ app.use(morgan('dev'));
 
 // Raw body para validación de firma Meta (debe ir antes del JSON parser)
 app.use('/api/webhook', express.raw({ type: 'application/json' }));
-app.use(express.json());
+// 2mb: los avisos masivos de Logística mandan el listado de teléfonos entero.
+app.use(express.json({ limit: '2mb' }));
 
 // Routes (public)
 app.use('/api/webhook', webhookRoutes);
@@ -149,6 +151,8 @@ app.use('/api/costs',         requireAuth, requireAtLeastAtencionCliente, costsR
 app.use('/api/departments',   requireAuth, departmentRoutes);
 app.use('/api/notifications',  requireAuth, notificationsRoutes);
 app.use('/api/campaigns',     requireAuth, requireAtLeastAtencionCliente, campaignRoutes);
+// Avisos masivos de Logística (pestaña de SimpliRoute): cualquier rol, como esa página.
+app.use('/api/logistics-broadcasts', requireAuth, logisticsBroadcastRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

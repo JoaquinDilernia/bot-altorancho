@@ -54,3 +54,17 @@ test('parseAnyEscalation saca cualquier marcador y conserva la oración', () => 
   assert.equal(parseAnyEscalation('Te paso\n[ESCALAR]').shouldEscalate, true);
   assert.deepEqual(parseAnyEscalation('¡Gracias a vos!'), { shouldEscalate: false, cleanText: '¡Gracias a vos!' });
 });
+
+test('reconoce un aviso masivo de logística y arma las instrucciones con su texto', () => {
+  const aviso = { role: 'admin', content: '[Aviso logística: logistica_lluvia_ab12] pedido #60044 — Hola Juan, hoy no pudimos entregar tu pedido.', timestamp: hoursAgo(2) };
+  const ctx = findSimpliContext([aviso, { role: 'user', content: '¿y cuándo llega?' }], NOW);
+  assert.equal(ctx.templateName, 'logistica_lluvia_ab12');
+  assert.equal(ctx.orderNumber, '60044');
+  assert.equal(ctx.noticeText, 'Hola Juan, hoy no pudimos entregar tu pedido.');
+  assert.match(buildSimpliInstructions(ctx), /aviso de logística que decía: "Hola Juan, hoy no pudimos entregar tu pedido\."/);
+});
+
+test('un aviso de logística viejo (más de 72 h) no cuenta', () => {
+  const aviso = { role: 'admin', content: '[Aviso logística: logistica_x] — Hola.', timestamp: hoursAgo(80) };
+  assert.equal(findSimpliContext([aviso], NOW), null);
+});

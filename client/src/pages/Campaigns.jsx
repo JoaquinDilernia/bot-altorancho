@@ -58,7 +58,8 @@ export default function Campaigns() {
       if (campRes.ok) setCampaigns((await campRes.json()).campaigns ?? []);
       // /api/templates devuelve un array plano (mismo endpoint que usa
       // Conversations.jsx) — sólo sirven las que Meta ya aprobó.
-      if (tplRes.ok) setTemplates((await tplRes.json()).filter(t => t.metaStatus === 'APPROVED'));
+      // Las de Avisos masivos de Logística usan otros datos ({{pedido}}, {{detalle}}).
+      if (tplRes.ok) setTemplates((await tplRes.json()).filter(t => t.metaStatus === 'APPROVED' && t.origin !== 'logistica'));
       if (tagsRes.ok) setAllTags((await tagsRes.json()).tags ?? []);
       if (cfgRes.ok) {
         const { config } = await cfgRes.json();
