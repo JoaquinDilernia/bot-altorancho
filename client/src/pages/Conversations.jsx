@@ -1007,7 +1007,7 @@ export default function Conversations() {
     const q = normalizeForSearch(chatSearch.trim());
     if (!q) return [];
     const out = [];
-    messages.forEach((m, i) => { if (normalizeForSearch(messageSearchText(m)).includes(q)) out.push(i); });
+    messages.forEach((m, i) => { if (m.role !== 'note' && normalizeForSearch(messageSearchText(m)).includes(q)) out.push(i); });
     return out;
   }, [messages, chatSearch]);
   const chatSearchCurrentPos = chatSearchMatches.length ? Math.min(chatSearchIdx, chatSearchMatches.length - 1) : -1;

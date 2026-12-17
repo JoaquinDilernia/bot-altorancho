@@ -44,6 +44,7 @@ import { isWithinBusinessHoursAt } from './businessHours.js';
 import { formatProductSheet, pickVariantSku, productName, variantLabel, stripProductDescriptionHtml } from './productSheet.js';
 import { findSimpliContext, buildSimpliInstructions, parseAnyEscalation, SIMPLI_ESCALATE_TO, SIMPLI_DEPT_NAME } from './simpliReply.js';
 import { transcribeAudio } from './transcription.service.js';
+import { withoutNotes } from './internalNotes.js';
 import { downloadMetaMedia } from './meta.service.js';
 import admin from 'firebase-admin';
 import { isReturnsFlowOn, buildReturnsFlowInstructions, RETURNS_TOOLS, RETURNS_TOOL_NAMES, RETURNS_FLOW_START_MESSAGE, ReturnsInputError } from './returnsFlow.js';
@@ -539,7 +540,8 @@ async function processIncomingMessageInternal(msg) {
   try {
     [conversation, history, knowledgeBase, customer, availableLabels, configDoc, departments, customerTags] = await Promise.all([
       getOrCreateConversation(from, channel, contactName),
-      getConversationHistory(from),
+      // Las notas internas (derivaciones) son solo para el equipo: el bot no las ve.
+      getConversationHistory(from).then(withoutNotes),
       getKnowledgeBasePrompt().catch(() => ''),
       getOrCreateCustomer(from, channel, contactName),
       getAllLabels().catch(() => []),
@@ -965,7 +967,7 @@ async function processIncomingMessageInternal(msg) {
  */
 export async function reprocessStuckConversation(from, { delayNote = null } = {}) {
   const conversation = await getOrCreateConversation(from, 'whatsapp');
-  const messages = conversation.messages ?? [];
+  const messages = withoutNotes(conversation.messages);
   if (!messages.length || messages[messages.length - 1].role !== 'user') {
     return { skipped: true, reason: 'último mensaje no es del cliente' };
   }

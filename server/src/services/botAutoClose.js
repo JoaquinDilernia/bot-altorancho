@@ -17,7 +17,7 @@ const toDate = (v) => (v?.toDate ? v.toDate() : v ? new Date(v) : null);
  */
 export function autoCloseAt(conv, now = Date.now(), idleMs = BOT_IDLE_CLOSE_MS) {
   if ((conv.status ?? 'bot') !== 'bot' || conv.humanMode) return null;
-  const messages = conv.messages ?? [];
+  const messages = (conv.messages ?? []).filter(m => m.role !== 'note'); // notas internas no cuentan
   const last = messages[messages.length - 1];
   // Si lo último lo escribió el cliente, quedó sin respuesta: no es "resuelta".
   if (!last || last.role === 'user') return null;

@@ -155,7 +155,7 @@ export async function generateConversationSummary(messages) {
   if (!messages?.length) return 'Sin mensajes para resumir.';
   const formatted = messages
     .map(m => {
-      const who = m.role === 'user' ? 'Cliente' : m.role === 'admin' ? 'Agente' : 'Alto (bot)';
+      const who = m.role === 'user' ? 'Cliente' : m.role === 'admin' ? 'Agente' : m.role === 'note' ? 'Nota interna' : 'Alto (bot)';
       return `${who}: ${m.content ?? ''}`;
     })
     .join('\n');
@@ -375,6 +375,7 @@ function buildMessages(conversationHistory, newMessage, imageData = null, histor
   if (conversationHistory?.length) {
     const recent = conversationHistory.slice(-historyLimit);
     for (const msg of recent) {
+      if (msg.role === 'note') continue; // nota interna del equipo
       const role = msg.role === 'user' ? 'user' : 'assistant';
       const content = msg.transcript ? `[Audio transcripto] ${msg.transcript}` : msg.content;
       messages.push({ role, content });

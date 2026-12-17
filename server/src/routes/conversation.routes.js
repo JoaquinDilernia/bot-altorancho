@@ -262,7 +262,7 @@ router.patch('/:contactId/dispatch', async (req, res) => {
       const { deptId } = req.body;
       if (!deptId) return res.status(400).json({ error: 'deptId requerido' });
       const patch = { status: 'escalated', humanMode: true, assignedTo: deptId, escalationReason: 'equipo_toma' };
-      await dispatchConversation(req.params.contactId, patch);
+      await dispatchConversation(req.params.contactId, patch, { by: { name: req.agent?.name ?? null, email: req.agent?.email ?? null } });
       return res.json({ ok: true, ...patch });
     }
 

@@ -5,6 +5,10 @@ import { findOrder } from './tiendanube.service.js';
 import { findOdooOrder, getPartnerContact } from './odoo.service.js';
 import { createLiveQuery } from './liveQuery.js';
 import { createSearchIndex } from './searchIndex.js';
+import { NOTE_ROLE, derivationNoteText, isInternalNote } from './internalNotes.js';
+import { getAllDepartments } from './department.service.js';
+import { listUsers } from './auth.service.js';
+import { BOT_REASONS } from './escalationReasons.js';
 
 const COLLECTION = 'bot-altorancho_conversations';
 
@@ -170,7 +174,7 @@ export async function markNotified(contactId) {
   });
 }
 
-export async function dispatchConversation(contactId, patch) {
+export async function dispatchConversation(contactId, patch, { by = null } = {}) {
   const db = getDb();
   const docRef = db.collection(COLLECTION).doc(contactId);
 
@@ -229,7 +233,46 @@ export async function dispatchConversation(contactId, patch) {
     if (patch.critical && !current.critical) update.criticalAt = new Date();
   }
 
+  const note = await buildDerivationNote(current, patch, by).catch(err => {
+    console.error(`[conv] No se pudo armar la nota de derivación de ${contactId}:`, err.message);
+    return null;
+  });
+  if (note) update.messages = [...(current.messages ?? []), note].slice(-200);
+
   await docRef.update(update);
+}
+
+/**
+ * Nota interna (solo panel) cuando la conversación pasa a otro sector o persona.
+ * by = { name, email } del agente que derivó desde el panel; null = el bot.
+ * Si el agente se la asigna a sí mismo no hace falta: ya aparece "X tomó la
+ * conversación" cuando escribe.
+ */
+async function buildDerivationNote(current, patch, by) {
+  const to = patch.assignedTo;
+  if (patch.status !== 'escalated' || !to) return null;
+  const wasEscalated = current.status === 'escalated' && current.humanMode;
+  if (wasEscalated && current.assignedTo === to) return null;
+  if (by?.email && by.email === to) return null;
+  // Un agente que toma/arranca la charla (equipo_*) sin pasar `by`: no es el bot.
+  if (!by && String(patch.escalationReason ?? '').startsWith('equipo_')) return null;
+  const [departments, users] = await Promise.all([getAllDepartments(), to.includes('@') || current.assignedTo?.includes?.('@') ? listUsers() : []]);
+  const nameOf = (id) => {
+    if (!id) return null;
+    return departments.find(d => d.id === id)?.name ?? users.find(u => u.email === id)?.name ?? id;
+  };
+  return {
+    role: NOTE_ROLE,
+    content: derivationNoteText({
+      by: by ? (by.name || by.email) : null,
+      fromName: wasEscalated ? nameOf(current.assignedTo) : null,
+      toName: nameOf(to),
+      toIsAgent: to.includes('@'),
+      reason: by ? null : (BOT_REASONS[patch.escalationReason] ?? null),
+    }),
+    by: by?.email ?? 'bot',
+    timestamp: new Date(),
+  };
 }
 
 export async function addLabelToConversation(contactId, label) {
@@ -311,7 +354,7 @@ export async function updateMessageStatusByWaMsgId(contactId, waMsgId, newStatus
 }
 
 function mapConversationDoc(doc, data) {
-  const lastMsg = data.messages?.slice(-1)[0];
+  const lastMsg = [...(data.messages ?? [])].reverse().find(m => !isInternalNote(m));
 
   // Legacy support: status === 'urgent' treated as status: 'bot', urgent: true
   const rawStatus = data.status ?? 'bot';

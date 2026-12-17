@@ -228,3 +228,13 @@ describe('mergeWaiting', () => {
     expect(mergeWaiting(list, [])).toBe(list);
   });
 });
+
+it('las notas internas se muestran como línea y no cortan el traspaso', () => {
+  const items = buildTimeline([
+    { role: 'assistant', content: 'hola' },
+    { role: 'note', content: '↪ El bot derivó la conversación a Logística' },
+    { role: 'assistant', content: 'sigo' },
+  ], { botName: 'Alto' }).filter(x => x.kind !== 'day');
+  expect(items.map(x => x.kind)).toEqual(['msg', 'handoff', 'msg']);
+  expect(items[1].text).toBe('↪ El bot derivó la conversación a Logística');
+});

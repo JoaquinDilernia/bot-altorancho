@@ -163,6 +163,11 @@ export function buildTimeline(messages, { botName, nameMap = {}, now = new Date(
         lastDay = ymd;
       }
     }
+    // Nota interna (role 'note', ej. derivación a otro sector): línea del equipo, no globo.
+    if (msg?.role === 'note') {
+      out.push({ kind: 'handoff', text: msg.content ?? '', key: `note-${index}` });
+      return;
+    }
     const resp = responsibleOf(msg);
     if (resp) {
       if (lastResp && resp !== lastResp) {
